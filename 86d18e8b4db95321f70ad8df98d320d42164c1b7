@@ -1,0 +1,35 @@
+---
+description: Resolve a catalyst RECON-NNNNNN reconciliation case (accept, accept-with-edits, or reject)
+argument-hint: <id> accept|accept-with-edits|reject
+---
+
+Resolve a reconciliation case. Full spec:
+`.criterion/CODE-OF-CONDUCT.md` §4, `.criterion/rules/Rules-of-Rules.md` §16.
+Input: $ARGUMENTS
+
+1. Resolve `<id>` against `.criterion/reconciliations/reconciliations.md`.
+   If it doesn't exist, report that it cannot be found and do not invent
+   a result.
+2. Resolve who is resolving it (per `CODE-OF-CONDUCT.md` §2) and check
+   their role against `IAM/roles/roles.json`'s `/reconcile` mapping —
+   advisory, per `Rules-of-Rules.md` §11: a mismatch prompts for
+   confirmation, never a silent block.
+3. Apply the requested outcome:
+   - `accept` — merge the case's `Proposed` content into the `Entity`
+     it names, as-is.
+   - `accept-with-edits` — merge the latest `## Revisions` row's content
+     into the `Entity` instead of `Proposed`.
+   - `reject` — leave the `Entity` unchanged; flag the proposer's local
+     copy as needing to pull the rejection down.
+4. Update the case file itself: `Status` to `Resolved-Accepted` /
+   `Resolved-Accepted-with-Edits` / `Resolved-Rejected`, `Resolved`
+   (today), `Resolver` (the current actor), and fill in `## Resolution`
+   with the final decision and rationale.
+5. Update `.criterion/reconciliations/reconciliations.md`'s row for this
+   case.
+6. Append a journal entry per `CODE-OF-CONDUCT.md` §9 /
+   `rules/Rules-of-Rules.md` §12 (`action: "status-change"`,
+   `targets: []`, `files` = every file just touched with real
+   `git hash-object -w` before/after hashes).
+7. Report the result. Do not commit or push — leave changes unstaged
+   unless the user asks otherwise (`Rules-of-Rules.md` INV-4).

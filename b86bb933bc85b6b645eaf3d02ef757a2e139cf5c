@@ -1,0 +1,99 @@
+# `BUG-000003` — A childless root Sump reaches `Correlate`, which requires a `docker_host` scope no root has
+
+| Field | Value |
+|---|---|
+| **ID** | `BUG-000003` |
+| **Filename** | `BUG-000003-childless-root-sump-not-correlatable.md` |
+| **Status** | fixed |
+| **Severity** | High |
+| **Opened** | 2026-09-12 |
+| **Targets** | `cor-CORE.PROVISION-008-docker-host-scoped-logical-sumps` |
+| **Domain** | `CORE.PROVISION` |
+| **Area** | client renderer (`app/renderer/src/App.tsx`) |
+| **Signed-off-by** | olivier-steck |
+
+## Description
+
+`cor-CORE.PROVISION-008` deliberately keeps a root Sump with zero
+discovered docker hosts selectable in the switcher, so a just-connected
+Sump never shows a blank screen. `App.tsx` conflated "selectable" with
+"correlatable": it handed whatever Sump `resolveActiveSump` returned
+straight to `<Correlate sumpId={...}>` unconditionally, including a
+childless root — which has `dockerHost: null` and therefore has nothing
+for `queryRecords` to scope `/records` to.
+
+## Reproduction
+
+Reported directly by the user running the real app: after successfully
+installing a local Sump (once `BUG-000002` was fixed and port 8765 was
+freed), the UI immediately threw `Error invoking remote method
+'query-records': Error: sump local has no docker_host scope -- target a
+host-scoped sump`. The bundled `server/docker-compose.yml` never mounts
+the host's Docker socket into the `sump` container, so `GET
+/data-sources` always returns an empty list on a real local install
+today — every real local install hits this childless-root state, not an
+edge case.
+
+## Expected vs actual
+
+- **Expected**: a Sump with no discovered docker host yet is visible and
+  manageable (rename, set primary, uninstall) but shows an informative
+  message in place of the correlation view, not an error.
+- **Actual**: `App.tsx` rendered `<Correlate>` for it regardless,
+  which called `queryRecords` and surfaced a thrown IPC error to the
+  user.
+
+## Root cause
+
+`App.tsx`'s render logic never distinguished "selectable" (safe to show
+in the switcher) from "correlatable" (has a resolved `docker_host` to
+query) — both concepts were implicitly conflated into a single
+`activeSump` value.
+
+## Fix
+
+Extracted the previously-inline decision logic out of `App.tsx` into a
+new pure module, `app/renderer/src/sumpSelection.ts`
+(`selectableSumps`, `resolveActiveSump`, and a new `isCorrelatable` type
+guard checking `dockerHost !== null`). `App.tsx` now renders
+`<Correlate>` only when `isCorrelatable(activeSump)`, and a plain
+"isn't reporting from any docker host yet" message otherwise. Pulling
+this into its own module also makes it unit-testable directly — it was
+previously reachable only through a rendered component, which this
+repo has no test infrastructure for.
+
+## Test plan
+
+New `app/renderer/src/tests/sumpSelection.test.ts` (10 tests):
+`selectableSumps` (root-with-no-children included, root-with-children
+excluded, every child included regardless of parent), `resolveActiveSump`
+(primary picked when selectable, falls back to first when unset or the
+primary is no longer selectable, `null` when nothing is selectable), and
+`isCorrelatable` (false for `null`, false for a childless root, true for
+a host-scoped Sump) — the exact case this bug was about.
+`npm run test`/`typecheck`/`lint` all clean (168 tests, up from 158).
+
+**Verified for real** against an actual Docker daemon, reproducing the
+user's exact failure: provisioned a real local Sump, called the real
+`list-sumps` handler (which runs the real `cor-CORE.PROVISION-008` sync
+against the real container's `/data-sources`), fed the real result
+through the actual `selectableSumps`/`resolveActiveSump`/`isCorrelatable`
+functions `App.tsx` calls, and confirmed the childless root is
+selectable but not correlatable — exactly what stops `App.tsx` from ever
+reaching `queryRecords` for it now. Also confirmed `shell.ts`'s own
+`query-records` guard still rejects a direct call against a scope-less
+Sump, as defense in depth.
+
+**Known gap, deliberately not fixed here**: the underlying reason every
+real local install has zero discovered docker hosts —
+`server/docker-compose.yml` never mounts `/var/run/docker.sock` into the
+`sump` container, so self-host detection can never succeed — is a
+separate, real product gap. Mounting the Docker socket is a
+security-relevant decision (container access to the host's Docker
+daemon) that needs the user's explicit sign-off, not something to bundle
+into this bug fix silently.
+
+## Related
+
+`cor-CORE.PROVISION-008`, `BUG-000002` (surfaced the same real local-install
+path one step earlier), `REQ-000018`.

@@ -1,0 +1,43 @@
+---
+description: Create a new catalyst TEST-NNNNNN artifact and register it in tests/tests.md
+argument-hint: <short description of what the test verifies> [--targets rule-id,...] [--domain CODE] [--requirements REQ-id,...] [--steps STEP-id,...]
+---
+
+Create a new catalyst test artifact. Full spec:
+`.criterion/CODE-OF-CONDUCT.md` §4, `.criterion/rules/Rules-of-Rules.md`
+§22, template: `.criterion/tests/templates/TEMPLATE-TEST-v1.md`.
+Input: $ARGUMENTS
+
+1. Read `.criterion/tests/tests.md` and list `.criterion/tests/` to find
+   the highest existing `TEST-NNNNNN` (6-digit, zero-padded). The new ID
+   is the next number (`000001` if none exist yet), with the signer's
+   `userid` appended as its suffix once resolved in step 5
+   (`rules/Rules-of-Rules.md` §20).
+2. Determine `Targets`: a test is **never** allowed with an empty
+   `Targets` field — it is not exempt from `CODE-OF-CONDUCT.md` §1. If
+   the arguments don't name an existing rule ID, ask which rule this test
+   verifies — do not invent one.
+3. Determine `Domain` from the targeted rule's domain code
+   (`.criterion/rules/domains/domains.md`) — never free text.
+4. Resolve the optional `--requirements`/`--steps` lists. Each id must
+   resolve to an existing `requirements/REQ-*.md` / `steps/STEP-*.md`
+   file — refuse with a clear message rather than citing a dangling id.
+   Both are optional and independent; naming neither is valid.
+5. Copy the template to
+   `.criterion/tests/TEST-NNNNNN-<userid>-<short-kebab-summary>.md`
+   (descriptive filename, not the bare ID) and fill in every field: ID,
+   Name, Filename, Status (`proposed` unless it has already been run),
+   Opened (today), Targets, Domain, Requirements, Steps, Signed-off-by
+   (resolve per `CODE-OF-CONDUCT.md` §2), and the Description/Procedure/
+   Expected outcome sections. Leave `Actual outcome` blank until a real
+   run — never fabricate a result.
+6. Add a row to `.criterion/tests/tests.md`.
+7. Append this test's new ID to the `Tests` field of every requirement
+   and step named in step 4, in creation order (replacing a
+   `*(none yet)*` placeholder, never overwriting an existing entry).
+8. Append a journal entry per `CODE-OF-CONDUCT.md` §9 /
+   `rules/Rules-of-Rules.md` §12 (`action: "create"`, `targets` = the
+   Targets field, `files` = every file just touched with real
+   `git hash-object -w` before/after hashes).
+9. Report the new test's ID and file path. Do not commit — leave the new
+   files unstaged unless asked otherwise.

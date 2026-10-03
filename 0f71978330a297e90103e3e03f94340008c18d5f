@@ -1,0 +1,77 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.PROVISION`
+- **Status**: ❌ not implemented
+- **Targets**: `cor-CORE.PROVISION-001`, `cor-CORE.PROVISION-007`, `cor-CORE.SHELL-002`, `cor-CORE.CORRELATE-006` (all amended additively/correctively, none superseded)
+
+## Rule
+
+correlator has exactly one addressable, catalog-resident concept for
+"where data comes from": the log Sump. There is no separate "docker
+host" selection layered underneath it — every docker host a Sump can see
+becomes its own catalog-only Sump entry, scoped to that one host:
+
+1. Whenever a root (non-scoped) Sump is `active`, correlator best-effort
+   discovers the docker hosts it knows about (via its existing
+   `GET /data-sources`) and registers one **host-scoped Sump** per host —
+   same physical connection (host/port/auth token) as its parent, no new
+   container, no new network endpoint. Discovery happens on every
+   `list-sumps` call, not as a one-time action; a failed discovery for
+   one root Sump never blocks the rest of the list.
+2. A root Sump that has at least one host-scoped child is no longer
+   itself an addressable, user-facing Sump — only its host-scoped
+   children are. A root Sump with zero discovered hosts yet stays
+   addressable (there must always be *something* to point at once
+   connected).
+3. Querying, downloading, or otherwise acting on data always targets a
+   host-scoped Sump directly — no caller-supplied "which host" parameter
+   exists anywhere in the IPC surface.
+4. Renaming and setting a Sump as primary work identically for root and
+   host-scoped Sumps. Uninstalling a root Sump cascades to retire its
+   host-scoped children (their data disappears with the parent's
+   connection); host-scoped Sumps have no independent teardown of their
+   own in this pass.
+
+## Notes
+
+- Source: direct user architecture correction, made immediately after
+  `cor-CORE.PROVISION-007` shipped: "The notion of docker host and
+  gateway are to be replaced with log sump alone. Log sumps sit in the
+  catalog and allow correlator to access data."
+- Verified before design, not assumed: `server/src/correlator_sump/
+  records.py`/`ingest.py` already partition every record by `docker_host`
+  at the storage layer (`logsump:stream:{docker_host}:{kind}`, a distinct
+  Redis Stream per host+kind, never a shared stream filtered after the
+  fact) — so this rule requires **zero server-side change**. It is
+  purely a client-side catalog/routing correction.
+- Deliberately does **not** reuse `cor-CORE.FEDERATION-004`'s
+  `promoteDataStream` (which runs a real `docker run -d` per host) —
+  that's real new infrastructure per host, the wrong tool for what is a
+  naming/addressing problem. A host-scoped Sump shares its parent's
+  existing connection outright.
+- Amends `cor-CORE.PROVISION-001`: `sumps` gains nullable
+  `parent_sump_id`/`docker_host` columns. Amends `cor-CORE.PROVISION-007`:
+  the switcher's Uninstall action is root-only, with cascade-retire of
+  children. Amends `cor-CORE.SHELL-002`: `query-records`,
+  `download-recording`, `download-track` all lose their caller-supplied
+  docker-host parameter, resolving it from the target Sump's own catalog
+  row instead — a breaking change to an already-shipped IPC contract,
+  contained to its one existing renderer caller
+  (`Correlate.tsx`, `cor-CORE.CORRELATE-006`). Amends `cor-CORE.CORRELATE-006`:
+  `Correlate.tsx` loses its internal data-source picker entirely, since
+  picking a Sump now already picks a host.
+- Known, deliberate limitation carried into this rule: correlator has no
+  existing way to remove one data source from a Sump's own registry, so
+  a host-scoped Sump can't be meaningfully "uninstalled" on its own yet —
+  only hidden by removing its root. Flagged as future scope, not solved
+  here.
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

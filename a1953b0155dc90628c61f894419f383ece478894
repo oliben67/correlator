@@ -1,0 +1,96 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.PROVISION`
+- **Status**: ✅ implemented
+- **Targets**: none (foundational rule for this domain)
+
+## Rule
+
+On provisioning a Sump, correlator detects whether Docker is available
+locally; if so, it installs/runs the Sump container locally (ported from
+cttc's `ensureLocalContainer`); if not, it prompts for SSH credentials to
+a remote host, verifies that host has Docker, and provisions the Sump
+container there (ported from `ensureRemoteContainer` — SSH is used for
+one-time provisioning only; ongoing traffic is HTTP, never tunneled
+through the provisioning SSH connection). Either way, the provisioned
+Sump is registered into the instance catalog
+(`cor-CORE.PROVISION-001`).
+
+## Notes
+
+- Source: `docs/roadmap/cttc-to-correlator-port.md` §5.1, §11 Phase 2.
+  Builds on cttc's `app/lib/server-provision.js`
+  (`ensureLocalContainer`/`ensureRemoteContainer`).
+- Two historical bugs this port must not reintroduce: `br-NET-004`
+  (container binding `0.0.0.0`/`network_mode: host`, LAN-reachable —
+  motivates `cor-CORE.PROVISION-003`'s auth token) and `br-PROV-007`
+  (uninstall resolving against the wrong image source than the one the
+  Sump was actually provisioned with).
+- Related rules: `cor-CORE.PROVISION-001` (the catalog this registers
+  into), `cor-CORE.PROVISION-003` (the token this flow provisions
+  alongside the container), `cor-CORE.PROVISION-004` (the lifecycle
+  state this flow's outcome feeds into).
+- Implemented: `app/lib/provision.ts` (`detectLocalDocker`,
+  `provisionLocal`/`provisionRemote`, `uninstallLocal`/`uninstallRemote`,
+  `validateComposeFile`), `app/lib/net-wait.ts` (`waitForHttpOk`, ported
+  from cttc's `lib/net-wait.js`). cttc's own bundled-resources image
+  resolution (`releases/_shared`/`releases/_repo`, tied to
+  electron-builder `extraResources`) was **not** ported at the time this
+  rule first landed — that packaging infrastructure didn't exist in
+  correlator yet (Phase 4); callers passed an explicit `ImageSource`
+  (which compose file to use is part of the source, not re-derived)
+  instead of relying on a "default bundled" fallback.
+- **`REQ-000013` update (2026-09-12, additive)**: `ImageSource` gained a
+  third, local-only variant, `{ type: "build"; composeFile: string }` —
+  `provisionLocal` skips the pull/load step entirely for it and goes
+  straight to the existing `docker compose -f <composeFile> up -d` call,
+  which builds from the compose file's own `build: .` config when the
+  tagged image isn't present locally yet (standard Compose behavior).
+  Motivated by `cor-CORE.PROVISION-005`'s auto-start needing a source that
+  works with zero registry dependency: `cor-CORE.PACKAGING-003`'s release
+  workflow has never actually published a `:latest` tag (confirmed in
+  that rule's own Notes and `release.yml`), so a `"registry"` source would
+  have reliably failed every time. `provisionRemote`'s own
+  `RemoteProvisionParams.source` is narrowed to
+  `Exclude<ImageSource, { type: "build" }>` — shipping a full build
+  context over SSH to build remotely is out of scope; remote provisioning
+  still always ships a tarball or pulls from a registry on the remote
+  host. `"tarball"`/`"registry"` behavior is completely unchanged.
+- **Real-environment bug found and fixed while verifying `REQ-000013`
+  (2026-09-12)**: both `provisionLocal` and `provisionRemote` polled
+  `http://.../health/ready` — an endpoint that has never existed. The real
+  server only exposes `GET /health` (`server/src/correlator_sump/app.py`),
+  the same one the Dockerfile's own `HEALTHCHECK` and
+  `promotion.py`'s health-check already use. This was invisible since
+  `cor-CORE.PROVISION-002` first landed because every existing test fakes
+  `fetch` (always returns 200 regardless of path) — no test had ever run
+  this against a real server until a real `docker compose up` +
+  `curl 127.0.0.1:8765/health` check during `REQ-000013`'s own
+  verification surfaced it. Fixed both occurrences to poll `/health`
+  instead; this affects every `provisionLocal`/`provisionRemote` caller
+  (registry/tarball/build alike), not just the new auto-start path. Fixed
+  here, in this rule's own scope, rather than filed as a separate bug,
+  since it directly blocked verifying `REQ-000013`'s own acceptance
+  criteria (a real local provision reaching `active`) — same precedent as
+  `REQ-000011`'s uvicorn-CMD/`REDIS_URL` fixes.
+- Tested: `app/lib/provision.test.ts`, 13 tests — `child_process.spawn`
+  faked throughout (no real Docker/SSH in this environment), including
+  named regressions for `BUG-0025` (a compose file with
+  `network_mode: host` or a `0.0.0.0`-bound port is rejected before any
+  docker command runs) and `BUG-0027` (uninstall uses the catalog-
+  recorded `ImageSource`, never a different default) and `BUG-0105`
+  (the remote ssh command never invokes `git`/`clone`), plus (2026-09-12)
+  two new cases for the `"build"` variant: no `docker pull`/`docker load`
+  call, only `docker compose ... up -d`; and the same
+  provisioning-failure-leaves-`retired` guarantee. `npm run
+  test`/`typecheck`/`lint` all clean (verified 2026-09-12).
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

@@ -1,0 +1,159 @@
+# `REQ-000016` — Wire the correlation engine into the app shell
+
+| Field | Value |
+|---|---|
+| **ID** | `REQ-000016` |
+| **Filename** | `REQ-000016-wire-correlation-engine-into-app-shell.md` |
+| **Status** | done |
+| **Opened** | 2026-09-12 |
+| **Targets** | `cor-CORE.CORRELATE-006` |
+| **Domain** | `CORE.CORRELATE` |
+| **Feature** | `FEAT-000002` |
+| **Signed-off-by** | olivier-steck |
+
+## Vetted against existing rules
+
+Checked against every rule document: `rules/core/core-rules.md` (no
+conflict — `cor-CORE.CORRELATE-001` through `-005`'s components/atoms/
+mutators are consumed exactly as they already exist, zero changes to
+any of them; `cor-CORE.SHELL-002`'s `query-records`/`list-data-sources`
+IPC channels are reused unmodified, no new channel needed) and
+`rules/env/env-rules.md` (no conflict — no new dependency; the new test
+file fits `env-TEST-002`'s existing `renderer/src/**/tests/*.test.ts`
+glob; the new component gets typecheck-only coverage, same treatment as
+the already-existing `AddSump.tsx`, since that glob structurally excludes
+`.tsx` files — not a gap introduced here).
+
+## New rules proposed
+
+- [`cor-CORE.CORRELATE-006-data-source-correlation-view`](../rules/core/cor-CORE.CORRELATE-006-data-source-correlation-view.md) — ❌ not implemented. See that file for the full rule text.
+
+## Source rules
+
+- **`core` rules**: `cor-CORE.CORRELATE-001` through `-005` (existing,
+  reused as-is), `cor-CORE.QUERY-002`, `cor-CORE.FEDERATION-002`,
+  `cor-CORE.SHELL-002` (existing IPC, reused as-is)
+- **Application area**: `app/renderer/src/correlate/recordMapping.ts`
+  (new), `app/renderer/src/Correlate.tsx` (new),
+  `app/renderer/src/App.tsx`
+
+## Summary
+
+`docs/roadmap/cttc-feature-parity.md`'s side-by-side survey against cttc
+found that correlator's correlation engine — chart strip, event-density
+lane, virtualized log panel, shared viewport/cursor state, bidirectional
+click-correlate — is fully built and unit-tested (`cor-CORE.CORRELATE-001`
+through `-005`) but never imported anywhere in the running app. This
+requirement wires it to real data: pick a data source, fetch a fixed
+recent window, render it through the existing components, refresh
+manually. Full live-follow semantics (cttc's `LIVE` domain) are
+explicitly deferred to a later roadmap phase — this is assembly of
+already-proven pieces, not new UX design.
+
+## Functional requirements
+
+### Requirement 1 — Record-shape translation is correct and tested
+
+- **Source rule(s)**: `cor-CORE.CORRELATE-006`
+- **Application area**: `app/renderer/src/correlate/recordMapping.ts`
+- **Description**: pure functions translate the wire shape
+  (`SumpRecord[]`, string ISO-8601 `ts`) to the engine shape (epoch-ms
+  numbers) and back, with no `Date.now()` inside any pure function
+  (`nowMs` always passed in).
+- **Acceptance criteria**:
+  - `tsToEpochMs`/`epochMsToIso` round-trip exactly for a known ISO
+    timestamp.
+  - `toChartPoints` defaults to `cpu_pct`, filters to one `containerId`
+    (defaulting to the first container seen in the metric records),
+    excludes records missing that field, and returns points sorted by
+    time.
+  - `toLogRows`/`toEventTimestamps` only include `kind: "log"` records;
+    metric records are excluded from both.
+  - `defaultWindow(nowMs)` returns a 15-minute-wide window ending at
+    `nowMs`, deterministic for a given `nowMs`.
+
+### Requirement 2 — The correlation view renders real data end to end
+
+- **Source rule(s)**: `cor-CORE.CORRELATE-006`
+- **Application area**: `app/renderer/src/Correlate.tsx`,
+  `app/renderer/src/App.tsx`
+- **Description**: once a Sump is connected, correlator fetches that
+  Sump's data sources, auto-selects and auto-loads the first one, and
+  renders its logs/metric on the existing engine components.
+- **Acceptance criteria**:
+  - `App.tsx` renders `<Correlate sumpId={...} />` for the first live
+    Sump whenever `liveSumps.length > 0`.
+  - On mount, `Correlate` calls `listDataSources`, auto-selects the
+    first result, sets `viewAtom` to `defaultWindow(Date.now())`, and
+    calls `queryRecords` with that window.
+  - Changing the selected data source resets `cursorTAtom` to `null`
+    and re-fetches for the new source.
+  - The Refresh button slides the window forward to a new `now` (same
+    span) rather than re-fetching the identical range, and does not
+    reset the cursor.
+
+## Business rules
+
+- None — this is UX assembly, not new domain/business logic.
+
+## Non-functional requirements
+
+- **Accessibility**: native `<select>`/`<button>` elements only, no
+  custom widgets.
+- **Security**: no new IPC surface, no new data leaves the existing
+  trust boundary.
+- **Performance**: one fetch per data-source selection/refresh, no
+  polling — explicitly out of scope for this requirement.
+- **Observability**: fetch/query errors surface as plain inline text,
+  matching `AddSump.tsx`'s existing error-display convention.
+
+## Design / implementation plan
+
+**Implemented 2026-09-12.**
+
+- `app/renderer/src/correlate/recordMapping.ts` (new): `tsToEpochMs`,
+  `epochMsToIso`, `defaultWindow`, `toLogRows`, `toEventTimestamps`,
+  `toChartPoints`, `metricContainerIds`.
+- `app/renderer/src/Correlate.tsx` (new): data-source picker, fetch
+  orchestration, renders `EventDensityLane`/`Chart`/`LogPanel` from
+  `correlate/`, Refresh button.
+- `app/renderer/src/App.tsx`: renders `<Correlate>` for the first live
+  Sump.
+
+## Test plan
+
+**Landed 2026-09-12**, passing (`npm run test`/`typecheck`/`lint` clean,
+128 tests total in `app/`, up from 114):
+
+- `app/renderer/src/correlate/tests/recordMapping.test.ts` (new, 14
+  tests): full coverage of every function above, matching
+  `densityBuckets.test.ts`'s existing style.
+- `Correlate.tsx`/`App.tsx`: typecheck-only (`npm run typecheck`) —
+  vitest's `include` glob (`renderer/src/**/tests/*.test.ts`) structurally
+  excludes `.tsx` files today; same treatment `AddSump.tsx` already has.
+- **Real end-to-end verification against an actual Docker daemon**:
+  installed a real local Sump; called `GET /data-sources` and
+  `GET /records` directly against it. The real server accepted the
+  `epochMsToIso`-generated ISO-8601 `start`/`end` params without error
+  (200, correctly-shaped empty `RecordsPage`), and `/data-sources`
+  returned an empty list — confirming both the wire-format assumption
+  and `Correlate.tsx`'s empty-state path against real, not synthetic,
+  responses. Torn down afterward, no residual state.
+- **Not verified**: full real telemetry (an actual container's
+  logs/metrics rendering as a non-empty chart/lane/log-panel) — the
+  bundled compose file doesn't mount the host's Docker socket and no
+  SSH-reachable target exists in this sandbox, so no real data source
+  could be populated. The actual rendered canvas output and
+  click-to-correlate interaction in a live Electron window are also
+  unverified (no display server here). Both flagged as follow-up manual
+  checks for the user, not claimed as done.
+
+## Open questions
+
+- None blocking. Deferred, tracked in `docs/roadmap/cttc-feature-parity.md`:
+  live/analysis mode toggle, multi-sump switching, metric-field picker,
+  multi-container charting.
+
+## Related
+
+`RM-000012`, `FEAT-000002`, `cor-CORE.CORRELATE-001` through `-005`.

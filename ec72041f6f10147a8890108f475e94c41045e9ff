@@ -1,0 +1,76 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.PROVISION`
+- **Status**: ✅ implemented
+- **Targets**: none (new trigger for `cor-CORE.PROVISION-002`'s existing
+  flow, not a new provisioning mechanism)
+
+## Rule
+
+On Electron app launch, after the main window is created (non-blocking —
+window creation/paint is never delayed by this check), correlator checks
+whether Docker is available locally (`cor-CORE.PROVISION-002`'s
+`detectLocalDocker`) and whether the instance catalog already holds any
+non-`retired` Sump. If Docker is available and none exists, correlator
+automatically provisions and starts one local Sump (`id: "local"`, `name:
+"Local Sump"`, port 8765) via `provisionLocal`, built directly from the
+bundled `server/` Dockerfile/compose unit rather than pulled from a
+registry, and reusing `cor-CORE.PROVISION-003`'s token scheme for its auth
+token. This check re-runs fresh on every launch, never a one-time flag: a
+Sump that fails to provision lands in `retired`
+(`cor-CORE.PROVISION-004`'s existing `provisioning -> provision_failed ->
+retired` edge), so the next launch retries automatically with zero extra
+state to manage. Any failure along the way is caught and logged, never
+crashes the app or blocks window creation. Once settled — success or
+failure — the renderer is notified via a one-way `sumps-changed` IPC event
+so its sump list reflects the outcome without a manual refresh.
+
+## Notes
+
+- Source: direct user request ("have correlator starting with a log sump
+  if docker is installed and no other connection exists to a log sump") —
+  no prior roadmap/rule coverage existed for app-launch/first-run behavior
+  (confirmed by direct search of `docs/roadmap/cttc-to-correlator-port.md`
+  and `development/BACKLOG.md`).
+- Related rules: `cor-CORE.PROVISION-001` (the catalog this reads/writes),
+  `cor-CORE.PROVISION-002` (`detectLocalDocker`/`provisionLocal`, reused
+  unmodified except for one additive `ImageSource` variant — see that
+  rule's own updated Notes), `cor-CORE.PROVISION-003` (`getOrCreateToken`,
+  reused for the auto-provisioned token), `cor-CORE.PROVISION-004` (the
+  `provisioning`/`retired` transitions this relies on for retry
+  semantics), `cor-CORE.SHELL-001` (the window-creation timing this runs
+  after), `cor-CORE.SHELL-002` (the new `sumps-changed` channel added to
+  the existing IPC bridge), `cor-CORE.PACKAGING-001` (the compose/Dockerfile
+  bundled as `extraResources` and built locally from).
+- Implemented: `app/lib/auto-start.ts` (new — `shouldAutoStart`,
+  `resolveServerResourcesDir`, `autoStartLocalSump`), `app/shell.ts`
+  (`FakeableBrowserWindow.webContents.send`, `runAutoStartLocalSump`),
+  `app/main.cjs` (fire-and-forget call after `createWindow` resolves),
+  `app/preload.cjs`/`app/renderer/src/correlator-api.d.ts`
+  (`onSumpsChanged`, an `ipcRenderer.on` push channel, not an
+  invoke/handle pair), `app/renderer/src/App.tsx` (`refresh()` on mount
+  and on `onSumpsChanged`; filters `retired` rows out of the empty-state
+  check and rendered list), `app/package.json` (`build.extraResources`
+  bundles `server/`'s Dockerfile/compose/fluent-bit.conf/Python build
+  context into the packaged app).
+- Tested: `app/lib/tests/auto-start.test.ts` (new, 13 tests: `shouldAutoStart`,
+  `resolveServerResourcesDir` incl. dev resolving to the real repo
+  `server/` directory, and `autoStartLocalSump`'s Docker-absent/existing-
+  sump/success/failure/retry-reuses-token paths — `child_process.spawn`
+  faked, no real Docker), `app/tests/shell.test.ts` (extended, +7 tests
+  for `runAutoStartLocalSump` covering the same matrix end-to-end through
+  a real temp-dir `Catalog` plus the `sumps-changed` push). `npm run
+  test`/`typecheck`/`lint` all clean, 104 tests total across the app
+  workspace (verified 2026-09-12). Not verified: an actual `npm start`
+  with a real Docker daemon (no Docker available in this environment) —
+  flagged as a follow-up manual check for the user, not claimed as done.
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

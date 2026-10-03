@@ -1,0 +1,33 @@
+# `CORE` — Core correlation
+
+**Document:** `rules/core/core-rules.md`
+**Defined:** 2026-08-22
+**Parent:** none
+**Sub-domains:** [`CORE.SUMP`](cor-CORE.SUMP-sump-server-and-plugin-architecture.md)
+
+Rules in this domain do not supersede, amend, or contradict any rule in
+another domain unless explicitly stated below against that rule's ID.
+
+## Scope
+
+The core correlation engine: ingesting container telemetry (CPU, memory,
+network) and service logs, and associating them by time window and
+container/service identity so both can be retrieved together. Sump-side
+data acquisition/extensibility (log ingestion pipeline, OpenTelemetry
+instrumentation, plugin manager) is carved out into the `CORE.SUMP`
+sub-domain rather than folded in here — split this domain's own remaining
+rule list further (e.g. `CORE.INGEST` vs `CORE.MATCH`) only once it's
+large enough that a flat list stops being obvious to navigate.
+
+## Relationship to other domains
+
+None.
+
+## Contents
+
+- Scope
+- Relationship to other domains
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this domain yet.)*

@@ -1,0 +1,152 @@
+# `REQ-0002` — Phase 0: Foundations (toolchain + CI, naming locked)
+
+| Field | Value |
+|---|---|
+| **ID** | `REQ-0002` |
+| **Filename** | `REQ-0002-phase-0-foundations-toolchain-ci.md` |
+| **Status** | done |
+| **Opened** | 2026-08-23 |
+| **Targets** | `env-RUNTIME-001-python-uv-for-sump-server`, `env-RUNTIME-002-node-npm-typescript-for-app`, `env-DEPS-001-python-lockfile-and-direct-deps`, `env-DEPS-002-npm-lockfile`, `env-STYLE-001-ruff-ty-for-python`, `env-STYLE-002-biome-tsc-for-js-ts`, `env-TEST-001-pytest-for-sump-server`, `env-TEST-002-vitest-for-app`, `env-CI-001-github-actions-on-push`, `env-DEVENV-001-local-setup-documented-in-readme`, `env-LAYOUT-001-app-and-server-top-level-siblings` |
+| **Domain** | `RUNTIME`, `DEPS`, `STYLE`, `TEST`, `CI`, `DEVENV`, `LAYOUT` |
+| **Feature** | `FEAT-0001` |
+| **Signed-off-by** | olivier-steck |
+
+## Vetted against existing rules
+
+Checked against every rule document: `rules/core/core-rules.md` (no
+conflict — `cor-CORE-001` is untouched by toolchain/CI setup) and
+`rules/env/env-rules.md` (this requirement targets all 11 existing env
+rules directly; no new rule needed, since catalyst's greenfield
+instantiation path already established them ahead of application code).
+
+## New domain proposed
+
+*(omitted — targets the 7 existing `env` domains.)*
+
+## New rules proposed
+
+*(omitted — targets existing rule IDs only.)*
+
+## Source rules
+
+- **`env` rules**: all 11 rules under `rules/env/env-rules.md` (see
+  Targets above).
+- **Application area**: repo-wide dev toolchain and CI, both `server/`
+  and `app/`.
+
+## Summary
+
+This is [`docs/roadmap/cttc-to-correlator-port.md`](../../docs/roadmap/cttc-to-correlator-port.md)
+§11 Phase 0 ("Foundations"), formalized as a requirement per
+`CODE-OF-CONDUCT.md` §1/§13: no roadmap phase starts as real development
+work without an open `REQ-NNNN`. The toolchain scaffolds and CI workflow
+this requirement targets were already built and verified end-to-end
+during catalyst's greenfield instantiation (0.7.0+, see `env-rules.md`)
+— this requirement is the traceability record tying that prior work to
+Phase 0 explicitly, plus a fresh end-to-end re-verification (below)
+before closing it as `done`, per `CODE-OF-CONDUCT.md` §7's "not closeable
+as done until acceptance criteria are reflected in the implementation and
+tests."
+
+Phase 0's third deliverable, "naming locked," is satisfied by the roadmap
+document itself (§1 Vocabulary map: Gateway → Sump, Docker host → data
+stream, recording/track/snapshot, etc.) — no code yet references the old
+names, since `app/`/`server/` are still empty scaffolds with no product
+code.
+
+## Functional requirements
+
+### Requirement 1 — `server/` toolchain (Python/uv/ruff/ty/pytest)
+
+- **Source rule(s)**: `env-RUNTIME-001`, `env-DEPS-001`, `env-STYLE-001`, `env-TEST-001`
+- **Application area**: `server/`
+- **Description**: `server/` must be a working Python 3.12+ project managed
+  by `uv`, lintable/formattable with `ruff`, type-checked with `ty`, and
+  tested with `pytest`.
+- **Acceptance criteria**:
+  - `uv sync --all-extras --dev` resolves cleanly from `server/pyproject.toml`
+    against the committed `server/uv.lock`.
+  - `uv run ruff check .` and `uvx ty check` both report zero violations.
+  - `uv run pytest` passes (`server/tests/test_smoke.py`).
+
+### Requirement 2 — `app/` toolchain (TypeScript/esbuild/Biome/Vitest)
+
+- **Source rule(s)**: `env-RUNTIME-002`, `env-DEPS-002`, `env-STYLE-002`, `env-TEST-002`
+- **Application area**: `app/`
+- **Description**: `app/` must be a working Node/TypeScript project
+  managed by npm, lintable/formattable with Biome, type-checked with
+  `tsc --noEmit`, and tested with Vitest.
+- **Acceptance criteria**:
+  - `npm ci` installs cleanly from `app/package.json` against the
+    committed `app/package-lock.json`.
+  - `npm run lint` (Biome) and `npm run typecheck` (`tsc --noEmit`) both
+    report zero violations.
+  - `npm run test` (Vitest) passes (`app/renderer/src/__tests__/smoke.test.ts`).
+
+### Requirement 3 — CI on every push/PR for both components
+
+- **Source rule(s)**: `env-CI-001`
+- **Application area**: `.github/workflows/ci.yml`
+- **Description**: Both toolchains' lint/typecheck/test steps run
+  automatically in GitHub Actions on every push and pull request — cttc
+  itself has no such coverage (`docs/roadmap/cttc-to-correlator-port.md`
+  §3.7), so this is net-new, not a port of existing automation.
+- **Acceptance criteria**:
+  - `.github/workflows/ci.yml` defines a `server` job (checkout, `uv sync`,
+    `ruff check`, `ty check`, `pytest`) and an `app` job (checkout,
+    `npm ci`, `lint`, `typecheck`, `test`), both triggered on `push` and
+    `pull_request`.
+
+### Requirement 4 — Repository layout locked
+
+- **Source rule(s)**: `env-DEVENV-001`, `env-LAYOUT-001`
+- **Application area**: repo root
+- **Description**: `app/` and `server/` are top-level siblings (not
+  nested), and local setup for each is documented in the root `README.md`.
+- **Acceptance criteria**:
+  - Root `README.md`'s "Development" section documents `uv sync`/`npm
+    install` plus each toolchain's lint/typecheck/test commands.
+
+## Business rules
+
+- None beyond the targeted rules — this requirement is pure dev-tooling
+  setup, no product/business logic.
+
+## Non-functional requirements
+
+- **Accuracy**: n/a (no product behavior yet).
+- **Security**: n/a.
+- **Performance**: n/a.
+- **Observability**: n/a — OpenTelemetry instrumentation is explicit
+  Phase 1 scope (`docs/roadmap/cttc-to-correlator-port.md` §11), not
+  Phase 0.
+
+## Design / implementation plan
+
+No new code — this requirement formalizes and re-verifies toolchain/CI
+work already in the tree (`server/`, `app/`, `.github/workflows/ci.yml`,
+root `README.md`).
+
+## Test plan
+
+Re-run end-to-end on 2026-08-23 as part of closing this requirement:
+- `server/`: `uv sync --all-extras --dev` → resolved cleanly; `uv run
+  ruff check .` → all checks passed; `uvx ty check` → all checks passed;
+  `uv run pytest` → 1 passed.
+- `app/`: `npm ci` → installed cleanly, 0 vulnerabilities; `npm run lint`
+  (Biome) → checked 6 files, no issues; `npm run typecheck` (`tsc
+  --noEmit`) → no output, zero errors; `npm run test` (Vitest) → 1 passed.
+
+## Open questions
+
+- None for Phase 0 itself. Phases 1–3 (server) and Phase 4 (app) can
+  proceed in parallel now that this closes
+  (`docs/roadmap/cttc-to-correlator-port.md` §11 sequencing note).
+
+## Related
+
+`FEAT-0001-cttc-port-electron-react-python-sump`,
+`docs/roadmap/cttc-to-correlator-port.md` §11 (Phase 0 row), `RM-0001`
+(the same roadmap row, formally ingested via `/roadmap-add` into
+`development/roadmaps/cttc-to-correlator.md` after this requirement was
+already opened and closed).

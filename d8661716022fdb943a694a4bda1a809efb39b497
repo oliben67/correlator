@@ -1,0 +1,46 @@
+---
+description: Resolve a catalyst RECON-NNNNNN reconciliation case (accept, accept-with-edits, reject, or propose)
+argument-hint: <id> accept|accept-with-edits|reject|propose <text>
+---
+
+Resolve, or move toward resolving, a reconciliation case. Full spec:
+`.criterion/CODE-OF-CONDUCT.md` §4, `.criterion/rules/Rules-of-Rules.md` §16.
+Input: $ARGUMENTS
+
+1. Resolve `<id>` against `.criterion/reconciliations/reconciliations.md`.
+   If it doesn't exist, report that it cannot be found and do not invent
+   a result. If the case names a `Workflow` (`WORKFLOW-NNNNNN`), read its
+   `## Steps`/`## Gates / exit criteria` before choosing a verb.
+2. Resolve who is resolving it (per `CODE-OF-CONDUCT.md` §2) and look up
+   their role's `reconciliation` field in `IAM/roles/roles.json`
+   (`full`/`propose`/`none`) — **genuinely gated, not advisory**
+   (`Rules-of-Rules.md` §16, the one deliberate exception to §11):
+   - `none` — refuse on every verb; tell the user to ask a `full` or
+     `propose` actor to act on their behalf.
+   - `propose` — refuse on `accept`/`accept-with-edits`/`reject`,
+     telling them a `full`-level actor must finish it; only `propose
+     <text>` is allowed.
+   - `full` — every verb allowed.
+3. Apply the requested outcome:
+   - `accept` — merge the case's `Proposed` content into the `Entity`
+     it names, as-is.
+   - `accept-with-edits` — merge the latest `## Revisions` row's content
+     into the `Entity` instead of `Proposed`.
+   - `reject` — leave the `Entity` unchanged; flag the proposer's local
+     copy as needing to pull the rejection down.
+   - `propose <text>` — append `<text>` as a new `## Revisions` row;
+     move `Status` to `Under Review`. Does not resolve the case — skip
+     steps 4-5's `Resolved`/`Resolver`/`## Resolution` fill-in.
+4. For `accept`/`accept-with-edits`/`reject`: update the case file
+   itself — `Status` to `Resolved-Accepted` / `Resolved-Accepted-with-Edits`
+   / `Resolved-Rejected`, `Resolved` (today), `Resolver` (the current
+   actor), and fill in `## Resolution` with the final decision and
+   rationale.
+5. Update `.criterion/reconciliations/reconciliations.md`'s row for this
+   case.
+6. Append a journal entry per `CODE-OF-CONDUCT.md` §9 /
+   `rules/Rules-of-Rules.md` §12 (`action: "status-change"`,
+   `targets: []`, `files` = every file just touched with real
+   `git hash-object -w` before/after hashes).
+7. Report the result. Do not commit or push — leave changes unstaged
+   unless the user asks otherwise (`Rules-of-Rules.md` INV-4).

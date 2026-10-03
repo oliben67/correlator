@@ -1,0 +1,40 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.SUMP`
+- **Status**: 🗑 retired 2026-08-24 — superseded by `cor-CORE.PLUGIN-001`; `CORE.SUMP` split into `CORE.INGEST`/`CORE.PLUGIN`/`CORE.OTEL`
+- **Targets**: none (foundational rule for this domain)
+
+## Rule
+
+A Sump exposes a pytest/pluggy-style plugin manager: it discovers
+installed transport/data-source plugins via an `importlib.metadata`
+entry-point group (not a scanned directory), loads every discovered
+plugin by default unless explicitly disabled (default-on, explicit
+opt-out — never an activation allowlist), and drives them through a fixed
+set of hookspecs (`sump_plugin_info`, `register_transport`,
+`register_data_source`, `contribute_routes`, `on_health_check`). No
+plugins are registered against this rule itself — it establishes the
+manager and its hookspecs only; the first concrete plugin (SSH) is
+separate, later scope (§11 Phase 3).
+
+## Notes
+
+- Source: `docs/roadmap/cttc-to-correlator-port.md` §5.4 (explicitly
+  modeled on `pluggy`) and §11 Phase 1. Entry-point discovery over a
+  directory scan is a deliberate choice, made specifically to avoid the
+  two failure modes that sank cttc's earlier `log_sump.server.plugins`
+  loader — empty/missing-plugin-directory-at-deploy-time bugs and
+  state-leak edge cases (§3.6) — since a plugin is either a real,
+  versioned dependency in the image or it doesn't exist; there is no
+  in-between directory state to get caught out by.
+- Related rules: `cor-CORE.SUMP-001`, `cor-CORE.SUMP-002`.
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

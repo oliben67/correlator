@@ -1,0 +1,64 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.PROVISION`
+- **Status**: ✅ implemented
+- **Targets**: none (foundational rule for this domain)
+
+## Rule
+
+correlator keeps a local instance catalog in `.correlator/` (the app-data
+directory): JSON documents, SQLite-backed, not a flat file — `sumps`,
+`data_streams`, `secondary_sump_links`, `recordings`, and `tracks`
+tables, each with a `catalog_json` column holding the full JSON document
+(authoritative, human-inspectable) plus queryable SQLite columns as a
+read-side projection (id, host, owner, privacy flag, timestamps).
+Recordings and tracks carry a foreign-key link back to the data stream
+(and denormalized sump) they were captured from, independent of which
+project (if any) they're later organized into.
+
+## Notes
+
+- Source: `docs/roadmap/cttc-to-correlator-port.md` §5.2, §11 Phase 2.
+- Storage: Node's built-in `node:sqlite` (`DatabaseSync`) — no new npm
+  dependency, matching `env-DEPS-002`'s "no proposal to switch tooling
+  without a concrete reason" stance.
+- Related rules: `cor-CORE.PROVISION-002` (writes into this catalog on
+  provisioning), `cor-CORE.PROVISION-004` (the lifecycle state machine
+  this catalog's `sumps.status` column tracks).
+- Implemented: `app/lib/catalog.ts` (`Catalog` class, `DatabaseSync`
+  from `node:sqlite`, five tables per the sketch above plus a `status`/
+  `auth_token` column on `sumps` for `cor-CORE.PROVISION-003`/`-004`).
+  `@types/node` added as a devDependency (types-only, no runtime
+  footprint) so `node:sqlite`/`node:child_process`/`node:crypto` type-
+  check; `app/lib/tsconfig.json` added (Node-only lib, no DOM/JSX).
+- **`REQ-000014` update (2026-09-12, additive)**: `sumps.last_seen_at`
+  existed in the schema since first deploy but nothing ever wrote to it
+  after creation (always `null`). Added `Catalog.touchSump(id,
+  timestamp)` (a plain `UPDATE ... SET last_seen_at = ?`) and called it
+  from every point correlator successfully talks to a Sump: the
+  post-provision health check in `cor-CORE.PROVISION-002`'s
+  `provisionLocal`/`provisionRemote` (the remote case only on *confirmed*
+  reachability — a failed best-effort check there stays a warning, not a
+  touch), and every successful authenticated request through
+  `cor-CORE.SHELL-002`'s IPC handlers (`query-records`,
+  `list-data-sources`, `set-data-source-privacy`, `download-recording`/
+  `-track`, and `promote-data-stream` — which touches the *parent* Sump
+  actually contacted, not the newly-created child). No schema change, no
+  new table, purely wiring an already-existing column.
+- Tested: `app/lib/catalog.test.ts`, 7 tests (schema creation, catalog_json
+  round-trip for every table, indexed track lookup by
+  `[sump_id, data_stream_id]`, reopening an existing catalog file, and
+  `BUG-0035`'s regression: a retired sump's status and cleared token
+  survive reopening the catalog), plus (2026-09-12) 1 new test for
+  `touchSump`. `npm run test`/`typecheck`/`lint` all clean (verified
+  2026-09-12).
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

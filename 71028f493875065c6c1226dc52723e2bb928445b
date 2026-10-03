@@ -1,0 +1,47 @@
+---
+description: Create a new STEP-NNNNNN against an existing requirement and register it
+argument-hint: <REQ-id> <short description of the work>
+---
+
+Create a new catalyst step artifact — one concrete unit of implementation
+work performed toward a specific requirement. Full spec:
+`.criterion/rules/Rules-of-Rules.md` §21, template:
+`.criterion/steps/templates/TEMPLATE-STEP-v1.md`.
+Input: $ARGUMENTS
+
+Unlike `/create-bug`/`/create-req`, **never** prompt for a rule target or
+domain — a step inherits its parent requirement's already-vetted target
+(§21). It also never carries a `Targets`/`Domain` field of its own, and
+is exempt from `rules/Rules-of-Rules.md` §1's conflict check and
+`CODE-OF-CONDUCT.md` §1's "no development without a targeted rule."
+
+1. Parse `$ARGUMENTS` as `<REQ-id> <description>`. Refuse if `<REQ-id>`
+   doesn't resolve to an existing `requirements/REQ-*.md` file — a step
+   with no requirement to belong to isn't a step; open the requirement
+   first (`/create-req`), then steps under it.
+2. Read `.criterion/steps/steps.md` and list `.criterion/steps/` to find
+   the highest existing `STEP-NNNNNN` (6-digit, zero-padded) — this is a
+   global sequence across every requirement, never per-requirement,
+   never reused. The new ID is the next number, with the signer's
+   `userid` appended once resolved in step 3 (`rules/Rules-of-Rules.md`
+   §20).
+3. Copy the template to
+   `.criterion/steps/STEP-NNNNNN-<userid>-<short-kebab-summary>.md`
+   (descriptive filename, not the bare ID) and fill in every field:
+   `ID`, `Name`, `Filename`, `Requirement` (the resolved `REQ-NNNNNN-<userid>`
+   — required, never blank), `Status` (`planned` by default, or
+   `in-progress` if the user says work is already underway), `Opened`
+   (today), `Closed` (blank until `done`/`abandoned`), `Signed-off-by`
+   (resolve per `CODE-OF-CONDUCT.md` §2). Fill in `Description` from
+   `<description>` and the requirement's own context; `Actions
+   performed`/`Verification` stay sparse or blank until the work this
+   step tracks is actually done — do not backfill fictitious detail.
+4. Add a row to `.criterion/steps/steps.md`.
+5. Append this step's new ID to the parent requirement's own `Steps`
+   field, in creation order (never overwrite an existing entry there).
+6. Append a journal entry per `CODE-OF-CONDUCT.md` §9 /
+   `rules/Rules-of-Rules.md` §12 (`action: "create"`, `targets: []` —
+   steps aren't rule-linked, `files` = every file just touched with real
+   `git hash-object -w` before/after hashes).
+7. Report the new step's ID and file path. Do not commit — leave the new
+   files unstaged unless asked otherwise.

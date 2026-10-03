@@ -1,0 +1,71 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.PROVISION`
+- **Status**: ❌ not implemented
+- **Targets**: none (new)
+
+## Rule
+
+Once the catalog holds more than one non-`retired` Sump row, correlator
+exposes an explicit **primary Sump** concept and a switcher UI to manage
+it, rather than always operating on an arbitrary first row:
+
+1. **Primary selection**: exactly one Sump may be the primary at a time,
+   persisted in the catalog so it survives a restart. Until a user
+   explicitly picks one, the primary defaults to the first live
+   (non-`retired`) Sump — this is a UI-selection concept, distinct from
+   `cor-CORE.PROVISION-004`'s `SumpState.active` (which means reachable,
+   not user-selected); the two must never be conflated in code or naming.
+2. **Switch**: a user may set any live Sump as primary at any time.
+3. **Rename**: a user may rename any Sump. Editing its underlying
+   connection (host/port/token) is out of scope for this rule.
+4. **Uninstall/disconnect**: a user may remove any Sump. The action taken
+   depends on `connectionType`: `"local"` and `"ssh"` Sumps are actually
+   torn down (`docker compose down`, respectively over SSH) via the
+   already-existing `uninstallLocal`/`uninstallRemote` functions;
+   `"external"` (connect-only) Sumps have no owned lifecycle to tear
+   down and are simply retired from the catalog. In every case, if the
+   removed Sump was the primary, the primary selection is cleared so the
+   first-live-Sump default takes back over.
+
+No option here provisions anything new — that remains
+`cor-CORE.PROVISION-006`'s "Add Sump" chooser, reused unchanged and made
+reachable again once a Sump already exists (not reserved for the
+empty-catalog case only).
+
+## Notes
+
+- Source: `docs/roadmap/cttc-feature-parity.md` §1.2/§5.1 (Phase 12,
+  `RM-000013`), direct user request to resolve §5.1 in favor of cttc's
+  full multi-Sump-switcher model (`GATE` domain, 43 rules) rather than a
+  lighter single-primary-plus-federation-only alternative.
+- Deliberately scoped down from cttc's full `GATE` domain: no host/port/
+  token editing (rename only), no data-stream picker/toggle UI (`DHOST`
+  parity — separable, left for its own follow-up requirement under
+  `RM-000013`), no `BOOT`-domain splash/step sequencing (Phase 16 scope).
+- A real gap closed as part of this rule, not a pre-existing solved
+  problem: `provisionRemote` (`cor-CORE.PROVISION-002`) never persisted
+  the `SshTarget` it was called with, so `uninstallRemote` had nothing to
+  reconstruct it from later. This rule's implementation persists it in
+  the Sump's `catalogJson` alongside the existing `imageSource`.
+- Related rules: `cor-CORE.PROVISION-001` (the catalog gains a new
+  `app_settings` key-value table for the primary-Sump id — the first
+  catalog state that isn't itself a Sump/data-stream/recording/track
+  row), `cor-CORE.PROVISION-002` (`uninstallLocal`/`uninstallRemote`,
+  already written and unit-tested, wired to an IPC handler for the first
+  time here via a new dispatcher), `cor-CORE.PROVISION-004` (the `retire`
+  transition, reused unchanged), `cor-CORE.PROVISION-006` (the "Add Sump"
+  chooser, reused unchanged, now reachable from the switcher UI too),
+  `cor-CORE.SHELL-002` (four new IPC channels added additively:
+  `get-primary-sump-id`, `select-primary-sump`, `rename-sump`,
+  `uninstall-sump`).
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

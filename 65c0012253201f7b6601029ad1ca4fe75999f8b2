@@ -1,0 +1,121 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.PROVISION`
+- **Status**: ✅ implemented
+- **Targets**: `cor-CORE.PROVISION-001`, `cor-CORE.PROVISION-007`, `cor-CORE.SHELL-002`, `cor-CORE.CORRELATE-006` (all amended additively/correctively, none superseded)
+
+## Rule
+
+correlator has exactly one addressable, catalog-resident concept for
+"where data comes from": the log Sump. There is no separate "docker
+host" selection layered underneath it — every docker host a Sump can see
+becomes its own catalog-only Sump entry, scoped to that one host:
+
+1. Whenever a root (non-scoped) Sump is `active`, correlator best-effort
+   discovers the docker hosts it knows about (via its existing
+   `GET /data-sources`) and registers one **host-scoped Sump** per host —
+   same physical connection (host/port/auth token) as its parent, no new
+   container, no new network endpoint. Discovery happens on every
+   `list-sumps` call, not as a one-time action; a failed discovery for
+   one root Sump never blocks the rest of the list.
+2. A root Sump that has at least one host-scoped child is no longer
+   itself an addressable, user-facing Sump — only its host-scoped
+   children are. A root Sump with zero discovered hosts yet stays
+   addressable (there must always be *something* to point at once
+   connected).
+3. Querying, downloading, or otherwise acting on data always targets a
+   host-scoped Sump directly — no caller-supplied "which host" parameter
+   exists anywhere in the IPC surface.
+4. Renaming and setting a Sump as primary work identically for root and
+   host-scoped Sumps. Uninstalling a root Sump cascades to retire its
+   host-scoped children (their data disappears with the parent's
+   connection); host-scoped Sumps have no independent teardown of their
+   own in this pass.
+
+## Notes
+
+- Source: direct user architecture correction, made immediately after
+  `cor-CORE.PROVISION-007` shipped: "The notion of docker host and
+  gateway are to be replaced with log sump alone. Log sumps sit in the
+  catalog and allow correlator to access data."
+- Verified before design, not assumed: `server/src/correlator_sump/
+  records.py`/`ingest.py` already partition every record by `docker_host`
+  at the storage layer (`logsump:stream:{docker_host}:{kind}`, a distinct
+  Redis Stream per host+kind, never a shared stream filtered after the
+  fact) — so this rule requires **zero server-side change**. It is
+  purely a client-side catalog/routing correction.
+- Deliberately does **not** reuse `cor-CORE.FEDERATION-004`'s
+  `promoteDataStream` (which runs a real `docker run -d` per host) —
+  that's real new infrastructure per host, the wrong tool for what is a
+  naming/addressing problem. A host-scoped Sump shares its parent's
+  existing connection outright.
+- Amends `cor-CORE.PROVISION-001`: `sumps` gains nullable
+  `parent_sump_id`/`docker_host` columns. Amends `cor-CORE.PROVISION-007`:
+  the switcher's Uninstall action is root-only, with cascade-retire of
+  children. Amends `cor-CORE.SHELL-002`: `query-records`,
+  `download-recording`, `download-track` all lose their caller-supplied
+  docker-host parameter, resolving it from the target Sump's own catalog
+  row instead — a breaking change to an already-shipped IPC contract,
+  contained to its one existing renderer caller
+  (`Correlate.tsx`, `cor-CORE.CORRELATE-006`). Amends `cor-CORE.CORRELATE-006`:
+  `Correlate.tsx` loses its internal data-source picker entirely, since
+  picking a Sump now already picks a host.
+- Known, deliberate limitation carried into this rule: correlator has no
+  existing way to remove one data source from a Sump's own registry, so
+  a host-scoped Sump can't be meaningfully "uninstalled" on its own yet —
+  only hidden by removing its root. Flagged as future scope, not solved
+  here.
+- Implemented: `app/lib/catalog.ts` (`sumps` gains nullable
+  `parent_sump_id`/`docker_host` columns; `SumpRow.connectionType` widened
+  with `"logical"`; `upsertSump`'s input type takes both new fields
+  optional, defaulted to `null`, so no existing call site/test fixture
+  needed touching; new `syncLogicalSump` — `INSERT ... ON CONFLICT DO
+  NOTHING` so a repeat sync never clobbers a rename — and
+  `retireChildSumps`), `app/lib/provision.ts` (`uninstallSump` calls
+  `retireChildSumps` in every branch, plus a defensive `"logical"` branch
+  for robustness even though the UI never offers that action),
+  `app/shell.ts` (new `syncLogicalSumps` helper called from `list-sumps`,
+  best-effort per root Sump; `query-records`/`download-recording`/
+  `download-track` resolve `docker_host` from the target row, throwing a
+  clear error if `null`), `app/preload.cjs`/
+  `app/renderer/src/correlator-api.d.ts` (`queryRecords` loses its
+  `dockerHost` argument; `DownloadRecordingParams`/`DownloadTrackParams`
+  lose theirs; `SumpSummary` gains `parentSumpId`/`dockerHost`),
+  `app/renderer/src/App.tsx` (`selectableSumps` computation — a root with
+  a discovered child is hidden, a childless root stays visible),
+  `app/renderer/src/SumpSwitcher.tsx` (Uninstall/Disconnect shown only
+  for root rows), `app/renderer/src/Correlate.tsx` (internal
+  `listDataSources`/`<select>` deleted entirely — `sumpId` alone drives
+  `queryRecords`).
+- Tested: 157 tests total across the app workspace (up from 147, verified
+  2026-09-12): `lib/tests/catalog.test.ts` (+3: `syncLogicalSump`
+  insert/no-clobber-on-repeat, `retireChildSumps` cascade),
+  `lib/tests/provision.test.ts` (+3: `uninstallSump` cascades for local
+  and external root dispatch, plus the defensive `"logical"` branch),
+  `tests/shell.test.ts` (+4: `list-sumps` discovers hosts from a fake
+  `GET /data-sources` and skips gracefully on failure; `query-records`
+  resolves `docker_host` from the row and throws the clear error against
+  a scope-less root). Two pre-existing tests (`queryRecords fetches...`,
+  `downloadRecording writes...`) updated for the breaking signature
+  change, not just left passing coincidentally. `SumpSwitcher.tsx`/
+  `App.tsx`/`Correlate.tsx` typecheck-only (existing precedent).
+  `npm run test`/`typecheck`/`lint` all clean. Verified for real against
+  an actual Docker daemon: provisioned a real local Sump, confirmed
+  `GET /data-sources` returns real (empty — no Docker-socket mount in
+  this sandbox) results, confirmed the root's `dockerHost` stays `null`
+  with zero discovered hosts, then ran a real `uninstallSump` (`docker
+  compose down --rmi all`) and confirmed real teardown (a follow-up
+  `GET /health` failed to connect) with cascade logic exercised on an
+  empty child set. Not verified: real non-empty host discovery (same
+  no-Docker-socket-mount limitation as Phases 11/12) and real
+  click-through in a live Electron window (no display server here).
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

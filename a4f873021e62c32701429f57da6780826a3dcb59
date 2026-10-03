@@ -1,0 +1,88 @@
+# `BUG-000002` — Pre-existing `catalog.db` throws "no column named parent_sump_id" after `cor-CORE.PROVISION-008`
+
+| Field | Value |
+|---|---|
+| **ID** | `BUG-000002` |
+| **Filename** | `BUG-000002-catalog-missing-column-migration-for-existing-db.md` |
+| **Status** | fixed |
+| **Severity** | High |
+| **Opened** | 2026-09-12 |
+| **Targets** | `cor-CORE.PROVISION-008-docker-host-scoped-logical-sumps` |
+| **Domain** | `CORE.PROVISION` |
+| **Area** | client catalog (`app/lib/catalog.ts`) |
+| **Signed-off-by** | olivier-steck |
+
+## Description
+
+`cor-CORE.PROVISION-008` added two nullable columns (`parent_sump_id`,
+`docker_host`) to the `sumps` table via `catalog.ts`'s `SCHEMA` string,
+guarded by `CREATE TABLE IF NOT EXISTS sumps (...)`. That guard means the
+new column definitions only take effect on a brand-new database file — a
+`sumps` table that already existed before this rule shipped is left
+completely untouched, missing both new columns.
+
+## Reproduction
+
+Reported directly by the user running the real, packaged app against
+their own existing `~/.correlator/catalog.db` (created by an earlier
+version of correlator, before today's schema change): clicking
+"Install locally" surfaced `Error invoking remote method
+'install-local-sump': Error: table sumps has no column named
+parent_sump_id`.
+
+Every test and manual verification run for `REQ-000018` used a fresh
+`mkdtempSync`-created catalog file every time, so this gap was never
+exercised — the schema string itself is correct for a fresh install, the
+bug is specifically the lack of a migration path for state that predates
+the new columns.
+
+## Expected vs actual
+
+- **Expected**: opening any existing `.correlator/catalog.db`, regardless
+  of when it was first created, works transparently after upgrading to a
+  version of correlator with `cor-CORE.PROVISION-008`.
+- **Actual**: `Catalog`'s constructor only ever ran
+  `CREATE TABLE IF NOT EXISTS`, which is a no-op against an already-
+  existing `sumps` table — every subsequent `upsertSump`/`syncLogicalSump`
+  call referencing the new columns threw a raw SQLite error.
+
+## Root cause
+
+`app/lib/catalog.ts`'s `Catalog` constructor never had any column-level
+migration logic — `CREATE TABLE IF NOT EXISTS` was the only mechanism
+ever used to evolve the schema, which is sufficient for adding a whole
+new table (as `cor-CORE.PROVISION-007`'s `app_settings` table did
+safely) but not for adding a column to a table that may already exist
+on disk.
+
+## Fix
+
+Added a small `ensureColumn(db, table, column, ddl)` helper, run in the
+`Catalog` constructor right after the `CREATE TABLE IF NOT EXISTS`
+schema exec: checks `PRAGMA table_info(sumps)` for the column and runs
+`ALTER TABLE sumps ADD COLUMN ...` if it's missing, for both
+`parent_sump_id` and `docker_host`. Idempotent and cheap (runs on every
+`Catalog` open, no-ops after the first successful migration).
+
+## Test plan
+
+`app/lib/tests/catalog.test.ts`: `"BUG-000002: opening a pre-existing
+catalog missing parent_sump_id/docker_host migrates it in place"` —
+constructs a `sumps` table directly via `node:sqlite`'s `DatabaseSync`
+using the exact pre-`cor-CORE.PROVISION-008` column list, inserts a row,
+then opens it through the real `Catalog` class and confirms both no
+error is thrown and `syncLogicalSump` works correctly against the
+migrated table afterward. `npm run test`/`typecheck`/`lint` all clean
+(158 tests, up from 157).
+
+**Verified for real**, reproducing the user's exact failure mode: built
+a pre-existing-shape `catalog.db` via raw `DatabaseSync`, then called
+the real `install-local-sump` IPC handler (the literal channel named in
+the user's error) and, separately, `provisionLocal` directly against a
+real Docker daemon — both completed successfully against the migrated
+catalog with no schema error, and the resulting Sump reached `active`
+status. Torn down cleanly afterward, no residual containers.
+
+## Related
+
+`cor-CORE.PROVISION-008`, `REQ-000018`.

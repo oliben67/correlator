@@ -1,0 +1,205 @@
+# `REQ-000015` — Interactive "Add Sump" chooser
+
+| Field | Value |
+|---|---|
+| **ID** | `REQ-000015` |
+| **Filename** | `REQ-000015-interactive-add-sump-chooser.md` |
+| **Status** | proposed |
+| **Opened** | 2026-09-12 |
+| **Targets** | `cor-CORE.PROVISION-005-auto-start-local-sump-on-launch` (retired by this REQ), `cor-CORE.PROVISION-002-docker-detect-and-provision-flow`, `cor-CORE.PROVISION-006-interactive-add-sump-chooser`, `cor-CORE.SHELL-002-ipc-bridge` |
+| **Domain** | `CORE.PROVISION` |
+| **Signed-off-by** | olivier-steck |
+
+## Vetted against existing rules
+
+Checked against every rule document: `rules/core/core-rules.md` (no
+conflict — `cor-CORE.SHELL-001`/`-002`'s own contracts are unchanged,
+only new channel *instances* added to the existing bridge, same
+non-breaking pattern `cor-CORE.PROVISION-005` itself used for
+`sumps-changed`; `cor-CORE.PROVISION-004`'s state machine is reused
+unmodified) and `rules/env/env-rules.md` — two things flagged rather than
+silently assumed:
+- `env-DEPS-002-npm-lockfile` (no new dependency without cause): confirmed no CSS
+  framework, component library, or forms library is added for
+  `AddSump.tsx` — this repo has zero styling infrastructure today (no
+  `.css` file, no `<style>` tag, `app/package.json`'s only renderer
+  dependencies are `jotai`/`react`/`react-dom`), and plain inline styles
+  are used instead, consistent with that existing posture.
+- `env-TEST-002` (Vitest for `app/`): this repo has no renderer/component
+  test infrastructure at all (`correlate/`'s tests are pure-function
+  `.ts` unit tests, never a rendered component; `App.tsx` has no test
+  file). `AddSump.tsx` therefore gets typecheck coverage only, not a
+  behavioral test — an accepted, stated gap, not a silent omission.
+
+## New rules proposed
+
+- [`cor-CORE.PROVISION-006-interactive-add-sump-chooser`](../rules/core/cor-CORE.PROVISION-006-interactive-add-sump-chooser.md) — ❌ not implemented. See that file for the full rule text.
+
+This requirement also **retires** `cor-CORE.PROVISION-005` in place (per
+`Rules-of-Rules.md` §4 — status marker + dated retirement note, prose
+left as an accurate historical record) rather than rewriting it, since
+the user asked for the silent, zero-prompt behavior to be removed
+entirely, not revised into a new shape under the same rule.
+
+It also **amends** `cor-CORE.PROVISION-002` additively (a new
+`connectExistingSump` function, no change to `provisionLocal`/
+`provisionRemote`'s existing contracts) and `cor-CORE.SHELL-002`
+additively (four new IPC channels, existing seven unchanged).
+
+## Source rules
+
+- **`core` rules**: `cor-CORE.PROVISION-001` through `-004` (existing,
+  reused as-is except the additive `-002` amendment), `cor-CORE.SHELL-002`
+  (existing, amended additively)
+- **Application area**: `app/lib/local-sump.ts` (renamed from
+  `auto-start.ts`), `app/lib/provision.ts`, `app/lib/catalog.ts`,
+  `app/shell.ts`, `app/main.cjs`, `app/preload.cjs`,
+  `app/renderer/src/AddSump.tsx` (new), `app/renderer/src/App.tsx`
+
+## Summary
+
+Direct user request, refining an earlier, more granular sketch down to
+two top-level choices: on first launch or whenever the catalog holds no
+live Sump, correlator shows an interactive chooser instead of silently
+auto-provisioning one. "Connect to an existing Sump" registers an
+already-running instance the user points at. "Deploy (install) a new
+Sump" is a single action whose *mechanism* (local vs. remote-over-SSH)
+is decided automatically by local Docker availability, not a separate
+user-facing menu choice.
+
+## UI requirements
+
+Capture any requirements that affect the interface in a specific UI area.
+
+- **Presentation Logic**: `AddSump` renders in place of the current bare
+  "No sumps provisioned yet." message, only once the initial sump-list
+  load has resolved *and* the (non-`retired`-filtered) list is empty —
+  never during the initial loading state, and never once any live Sump
+  exists. Two top-level sections ("Connect", "Deploy"), click-to-expand,
+  only one open at a time. "Deploy"'s sub-form (local confirm vs. remote
+  SSH form) depends on `detectDocker()`'s result, which is fetched
+  immediately on mount but does not block "Connect" from rendering, or
+  "Deploy" itself from appearing — only which sub-form it expands into.
+- **Validation Rules**: "Connect" requires `name`/`host`/`port` (native
+  `required` attributes); `authToken` is optional. "Deploy" (remote path)
+  requires `name`/`sshTarget`/`remotePort` (pre-filled `8765`); `sshKey`/
+  `sshPort` optional. No client-side validation beyond native HTML
+  constraints — the real validation is the backend's own reachability
+  check (`connect-existing-sump`) or provisioning attempt (`install-*`),
+  whose errors surface inline.
+- **Interaction/Behavior Rules**: only one form is ever submittable at a
+  time (a single shared `action` state disables every submit button while
+  one request is pending). On success, the parent's `onSumpAdded` refetch
+  causes `AddSump` to unmount once the list becomes non-empty — that
+  unmount is the only "success" feedback, no separate success message.
+  On failure, the error renders inline under the active section and the
+  form stays open/editable for a retry.
+- **Initialization Rules**: `detectDocker()` fires once on mount. Before
+  it settles, "Deploy" is visible but shows "Checking for Docker…"
+  instead of either sub-form. A rejected `detectDocker()` call (the IPC
+  hop itself failing — `detectLocalDocker`'s own contract is "never
+  throws") is shown distinctly as "couldn't check for Docker," not
+  silently treated as "Docker absent."
+
+## Business rules
+
+- None — this is onboarding/infrastructure UX, not domain business logic.
+
+## Non-functional requirements
+
+- **Accessibility**: native `<form>`/`<label>`/`<input>` elements with
+  `required`/`type` attributes only — no custom widgets that would need
+  their own ARIA wiring.
+- **Security**: "connect existing" probes only the unauthenticated
+  `GET /health` route (confirmed server-side: unlike every other route,
+  it has no `Depends(require_token)`) before ever sending a token
+  anywhere; a token is only transmitted if the user explicitly supplies
+  one, and only to the host/port they themselves entered.
+- **Performance**: not applicable — user-initiated, one-shot actions, no
+  polling.
+- **Observability**: install-local/install-remote failures propagate the
+  real underlying error (from `provisionLocal`/`provisionRemote`) back
+  through the IPC call and are shown inline, rather than being swallowed
+  the way the retired auto-start's fire-and-forget path had to.
+
+## Design / implementation plan
+
+- `app/lib/auto-start.ts` renamed `app/lib/local-sump.ts`.
+  `shouldAutoStart` → `hasLiveSump(sumps): boolean` (unchanged body).
+  `autoStartLocalSump` → `installLocalSump(catalog, options): Promise<void>`:
+  now throws (does not silently return `false`) when a live sump already
+  exists or Docker is unavailable, and lets `provisionLocal`'s failure
+  propagate instead of swallowing it into `onLog` — all three changes
+  because a human is now waiting on the other end of the call.
+- `app/lib/provision.ts`: new `connectExistingSump(catalog, params,
+  options)` — a single ~5s-timeout `GET /health` (no retry loop, unlike
+  `waitForHttpOk` — the user is asserting the Sump is already up, so a
+  bad host/port should fail fast); on success, `catalog.upsertSump({...,
+  connectionType: "external", status: "active", lastSeenAt: now})`
+  directly (no `"provisioning"` interim state, mirroring
+  `promote-data-stream`'s existing "only register on success" precedent).
+- `app/lib/catalog.ts`: `SumpRow.connectionType` widens to `"local" |
+  "ssh" | "external"`.
+- `app/shell.ts`: removes `runAutoStartLocalSump` and
+  `FakeableBrowserWindow.webContents`; `registerIpcHandlers` gains a
+  trailing, all-optional `{isPackaged, resourcesPath, spawnFn}` options
+  bag (appended, not inserted, so every existing positional call site
+  stays source-compatible) and four new handlers: `detect-docker`,
+  `connect-existing-sump`, `install-local-sump`, `install-remote-sump`
+  (the last using a `"registry"`-type `ImageSource`, since remote can't
+  use `"build"` per `BUG-0105`).
+- `app/main.cjs`: removes the auto-start call; threads real
+  `isPackaged`/`resourcesPath` into `registerIpcHandlers`'s new options.
+- `app/preload.cjs` / `app/renderer/src/correlator-api.d.ts`: removes
+  `onSumpsChanged`; adds `detectDocker`/`connectExistingSump`/
+  `installLocalSump`/`installRemoteSump` with typed params/results;
+  widens `SumpSummary.connectionType`.
+- `app/renderer/src/AddSump.tsx` (new) + `app/renderer/src/App.tsx`
+  (renders it in the empty-catalog case, via an `onSumpAdded` callback
+  prop replacing the deleted push-IPC refresh mechanism).
+
+## Test plan
+
+- `app/lib/tests/local-sump.test.ts` (renamed from `auto-start.test.ts`):
+  `hasLiveSump` (renamed, same cases), `resolveServerResourcesDir`
+  (unchanged), `installLocalSump` (Docker-absent → rejects; live-sump
+  exists → rejects; success → row `active`; provisioning failure →
+  rejects and row `retired`; retry reuses stored token; real
+  bundled-compose-path case).
+- `app/lib/tests/provision.test.ts`: new `connectExistingSump` block —
+  success (exact URL, token header present/absent correctly, row written
+  with `connectionType: "external"`); non-2xx response → rejects, catalog
+  untouched; fetch throwing → rejects, catalog untouched.
+- `app/lib/tests/catalog.test.ts`: round-trip test for
+  `connectionType: "external"`.
+- `app/tests/shell.test.ts`: removes the retired
+  `runAutoStartLocalSump`/`webContents` tests; adds blocks for
+  `detect-docker`, `connect-existing-sump`, `install-local-sump`,
+  `install-remote-sump` against a real temp-dir `Catalog` with faked
+  `spawn`/`fetch`. The existing preload/`ipcMain` channel-parity test
+  needs no change — it derives both sides dynamically from `preload.cjs`'s
+  source.
+- Real end-to-end verification against the actual Docker daemon available
+  in this environment (as done for `REQ-000013`/`REQ-000014`):
+  `installLocalSump` run for real, container builds/starts/passes
+  `/health`, torn down after. Remote-deploy's real path is **not**
+  verified here — no second host/SSH target available in this sandbox.
+- `npm run test`/`typecheck`/`lint` all clean.
+
+## Open questions
+
+- `cor-CORE.PACKAGING-003`'s GHCR `:latest` gap (carried forward, not
+  fixed) means remote deploy — the *only* deploy path for a no-Docker
+  user — cannot complete an install today unless the user points
+  `imageRef` at their own already-published image.
+- No "remove/retire a Sump" UI exists, so the only way to re-trigger this
+  chooser today is a fresh catalog (or manually retiring the row) —
+  flagged as a natural follow-up, not built here.
+- Remote deploy's real end-to-end path (an actual SSH target reachable
+  from this environment) is unverified — flagged for the user to check
+  manually.
+
+## Related
+
+`cor-CORE.PROVISION-001` through `-004`, `cor-CORE.SHELL-002`,
+`BUG-0105`, `cor-CORE.PACKAGING-003`.

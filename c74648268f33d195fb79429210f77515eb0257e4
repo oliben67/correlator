@@ -1,0 +1,32 @@
+# `CORE` — Core correlation
+
+**Document:** `rules/core/core-rules.md`
+**Defined:** 2026-08-22
+**Parent:** none
+**Sub-domains:** [`CORE.INGEST`](cor-CORE.INGEST-log-ingestion-pipeline.md), [`CORE.PLUGIN`](cor-CORE.PLUGIN-plugin-manager-and-extensibility.md), [`CORE.OTEL`](cor-CORE.OTEL-opentelemetry-instrumentation.md) *(`CORE.SUMP` 🗑 retired 2026-08-24 — split into these three)*
+
+Rules in this domain do not supersede, amend, or contradict any rule in
+another domain unless explicitly stated below against that rule's ID.
+
+## Scope
+
+The core correlation engine: ingesting container telemetry (CPU, memory,
+network) and service logs, and associating them by time window and
+container/service identity so both can be retrieved together. Sump-side
+data acquisition/extensibility is carved out into three sub-domains
+(`CORE.INGEST`, `CORE.PLUGIN`, `CORE.OTEL`) rather than folded in here —
+split this domain's own remaining rule list further only once it's large
+enough that a flat list stops being obvious to navigate.
+
+## Relationship to other domains
+
+None.
+
+## Contents
+
+- Scope
+- Relationship to other domains
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this domain yet.)*

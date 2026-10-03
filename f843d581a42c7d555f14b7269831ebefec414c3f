@@ -1,0 +1,240 @@
+# `REQ-0003` — Phase 1: Sump server core
+
+| Field | Value |
+|---|---|
+| **ID** | `REQ-0003` |
+| **Filename** | `REQ-0003-phase-1-sump-server-core.md` |
+| **Status** | proposed |
+| **Opened** | 2026-08-24 |
+| **Targets** | `cor-CORE.INGEST-001-log-ingestion-pipeline`, `cor-CORE.OTEL-001-opentelemetry-instrumentation`, `cor-CORE.PLUGIN-001-plugin-manager` |
+| **Domain** | `CORE.INGEST`, `CORE.OTEL`, `CORE.PLUGIN` *(originally opened against `CORE.SUMP`, which was retired 2026-08-24 and split into these three — see New domain proposed below)* |
+| **Feature** | `FEAT-0001` |
+| **Signed-off-by** | olivier-steck |
+
+## Vetted against existing rules
+
+Checked against every rule document: `rules/core/core-rules.md` (no
+conflict with `cor-CORE-001` — that rule governs the correlation engine
+itself, not Sump-side data acquisition; `CORE.INGEST`/`CORE.PLUGIN`/
+`CORE.OTEL` — originally one combined `CORE.SUMP` sub-domain, split
+2026-08-24, see New domain proposed below — narrow `CORE`'s scope rather
+than overlapping it) and `rules/env/env-rules.md` (no conflict — this
+requirement is about what the Sump server does, not how the codebase is
+built/tested, per `rules/Rules-of-Rules.md`'s "Which document does a rule
+belong in?" guidance).
+
+## New domain proposed
+
+Originally `CORE.SUMP` (sub-domain of `CORE`), defined alongside this
+requirement's first version. **Split 2026-08-24** into three sibling
+sub-domains of `CORE` — `CORE.INGEST`, `CORE.PLUGIN`, `CORE.OTEL` — after
+the Fluentd → Fluent Bit spike below made clear how much dedicated design
+content the ingestion piece alone carries, distinct enough from
+observability and plugin extensibility to warrant separate domains rather
+than staying bundled flat under one (`Rules-of-Rules.md` §7 caps
+sub-domain nesting at one level, so this is a same-level split, not a
+nested one). `CORE.SUMP` itself is retired in place
+([`rules/domains/cor-CORE.SUMP-sump-server-and-plugin-architecture.md`](../rules/domains/cor-CORE.SUMP-sump-server-and-plugin-architecture.md)),
+never reused. Domain-level conflict check for all three (re-run at split
+time): none — `CORE` itself is scoped to the correlation engine, a
+distinct concern from any of these three.
+
+- [`rules/domains/cor-CORE.INGEST-log-ingestion-pipeline.md`](../rules/domains/cor-CORE.INGEST-log-ingestion-pipeline.md) — Scope: getting a data stream's log lines into the Sump's record store.
+- [`rules/domains/cor-CORE.PLUGIN-plugin-manager-and-extensibility.md`](../rules/domains/cor-CORE.PLUGIN-plugin-manager-and-extensibility.md) — Scope: the pluggy-style plugin manager (discovery, hookspecs).
+- [`rules/domains/cor-CORE.OTEL-opentelemetry-instrumentation.md`](../rules/domains/cor-CORE.OTEL-opentelemetry-instrumentation.md) — Scope: OpenTelemetry traces/metrics for the Sump server.
+
+Relationship to other domains for all three: none.
+
+## New rules proposed
+
+Defined alongside this requirement, per `CODE-OF-CONDUCT.md` §1 (rule
+defined first, requirement citing it second). Each superseded its
+`CORE.SUMP`-domain counterpart (🗑 retired 2026-08-24, same rule text
+carried forward unchanged) when the domain split above happened:
+
+- [`cor-CORE.INGEST-001-log-ingestion-pipeline`](../rules/core/cor-CORE.INGEST-001-log-ingestion-pipeline.md) — ❌ not implemented. A Sump forwards each connected data stream's log lines through a structured ingestion pipeline (container stdout/stderr → structured record → the Sump's record store) using Fluent Bit as the forwarding agent, reproducing cttc's current Fluentd-based record shape/delivery contract.
+- [`cor-CORE.OTEL-001-opentelemetry-instrumentation`](../rules/core/cor-CORE.OTEL-001-opentelemetry-instrumentation.md) — ❌ not implemented. The Sump server is instrumented with OpenTelemetry from its first version onward: traces spanning transport → ingest → query, metrics for stream depth/consumer lag.
+- [`cor-CORE.PLUGIN-001-plugin-manager`](../rules/core/cor-CORE.PLUGIN-001-plugin-manager.md) — ❌ not implemented. A Sump exposes a pytest/pluggy-style plugin manager: entry-point discovery (not a directory scan), default-on/explicit-opt-out loading, and a fixed hookspec set (`sump_plugin_info`, `register_transport`, `register_data_source`, `contribute_routes`, `on_health_check`). No plugins registered against this rule itself.
+
+## Source rules
+
+- **`core` rules**: `cor-CORE.INGEST-001`, `cor-CORE.OTEL-001`, `cor-CORE.PLUGIN-001` (new, this requirement)
+- **Application area**: `server/` — the Sump server's ingestion pipeline, observability, and plugin-manager core
+
+## Summary
+
+This is [`docs/roadmap/cttc-to-correlator-port.md`](../../docs/roadmap/cttc-to-correlator-port.md)
+§11 Phase 1 ("Sump server core"), formalized as a requirement per
+`CODE-OF-CONDUCT.md` §1/§13: no roadmap phase starts as real development
+work without an open `REQ-NNNN` against it, vetted against
+`rules/Rules-of-Rules.md` §1 and assigned a domain. Phase 0
+(`REQ-0002`) closed the toolchain/CI scaffolding; this is the first
+requirement to introduce real Sump server behavior. No implementation
+exists yet — `server/` is still the Phase 0 scaffold (`server/tests/test_smoke.py`
+only).
+
+## Functional requirements
+
+### Requirement 1 — Log ingestion pipeline (Fluent Bit → Sump record store)
+
+- **Source rule(s)**: `cor-CORE.INGEST-001`
+- **Application area**: `server/` ingestion path
+- **Description**: Container/data-stream log lines are forwarded through
+  Fluent Bit into the Sump's record store, reproducing the current
+  `RPUSH logsump:ingest:v1 <raw record string>` contract `log-listener`'s
+  ingest consumer expects — **resolved design, see Design/implementation
+  plan below**: Fluent Bit's `tcp` input + `json` parser (input side,
+  unchanged from today's Fluentd config) forward to Fluent Bit's `tcp`
+  output with `raw_message_key` set to the field holding the untouched
+  record string, into a small first-party Python adapter that performs
+  the actual `RPUSH`.
+- **Acceptance criteria**:
+  - A log line emitted by a connected data stream is retrievable from the
+    Sump's record store, byte-identical to the original record string, in
+    the same schema/shape the pre-port `log-listener` consumer expected.
+  - No log line is silently dropped between the data stream and the
+    record store under normal operation.
+  - A malformed-JSON or schema-invalid (missing `kind`/`docker_host`)
+    record is dropped before reaching the record store, matching today's
+    validate-then-drop behavior.
+
+### Requirement 2 — OpenTelemetry instrumentation
+
+- **Source rule(s)**: `cor-CORE.OTEL-001`
+- **Application area**: `server/` — transport, ingest, and query paths
+- **Description**: The Sump server emits OpenTelemetry traces spanning
+  transport → ingest → query, and metrics for stream depth and consumer
+  lag.
+- **Acceptance criteria**:
+  - A request that exercises transport → ingest → query produces a single
+    trace spanning all three stages, exportable via OTLP.
+  - Stream-depth and consumer-lag metrics are queryable via the
+    configured OTel metrics exporter.
+
+### Requirement 3 — Pluggy-style plugin manager (no plugins registered yet)
+
+- **Source rule(s)**: `cor-CORE.PLUGIN-001`
+- **Application area**: `server/` — plugin manager core
+- **Description**: At Sump startup, the plugin manager discovers every
+  installed package declaring itself under the `sump.plugins` entry-point
+  group (`importlib.metadata.entry_points(group="sump.plugins")`), loads
+  each by default unless explicitly disabled, and exposes the
+  `sump_plugin_info`/`register_transport`/`register_data_source`/
+  `contribute_routes`/`on_health_check` hookspecs for a plugin to
+  implement any subset of. No concrete transport/data-source plugin ships
+  as part of this requirement.
+- **Acceptance criteria**:
+  - With zero plugins installed, the Sump starts successfully and reports
+    an empty plugin list — no empty/missing-directory-style failure mode
+    (there is no directory to be missing).
+  - A test double package declaring one entry point under `sump.plugins`
+    and implementing `sump_plugin_info` is discovered and loaded
+    automatically at startup, with no explicit activation step.
+  - A discovered plugin can be explicitly disabled via configuration and
+    is then not loaded, without affecting other discovered plugins.
+
+## Business rules
+
+- None beyond the targeted rules — this requirement is server-internal
+  architecture, not user-facing product behavior yet.
+
+## Non-functional requirements
+
+- **Accuracy**: n/a beyond Requirement 1's no-silent-drop criterion.
+- **Security**: not yet scoped — no auth changes in this phase.
+- **Performance**: not yet scoped.
+- **Observability**: this requirement's own Requirement 2 *is* the
+  observability work — instrumentation is in scope from this phase
+  onward, not deferred.
+
+## Design / implementation plan
+
+Not yet designed — no code exists beyond the Phase 0 scaffold, except for
+Requirement 1, whose mechanism the Fluentd → Fluent Bit spike below
+resolved. Requirement 3's plugin manager is modeled directly on `pluggy`
+per the roadmap (§5.4); no further design decision needed before
+implementation starts there.
+
+### Requirement 1 — resolved design (Fluentd → Fluent Bit spike, 2026-08-24)
+
+**Both options the roadmap posed (§4.2) turned out to not be directly
+available, confirmed from Fluent Bit's own current documentation, not
+inferred:**
+
+- **"Fluent Bit's built-in Redis output"** does not exist. Fluent Bit
+  ships no official Redis output plugin of any kind (checked the full
+  current output-plugin list). Every Redis sink for Fluent Bit is a
+  third-party Go plugin (e.g. `fluent-bit-go-redis-output`), and the one
+  inspected directly re-serializes each record (msgpack-decodes it, adds
+  `@timestamp`/`@tag` fields, re-marshals to JSON) rather than forwarding
+  the original string untouched — it would silently break the
+  byte-for-byte parity `log-listener`'s ingest consumer and this
+  requirement's own acceptance criteria depend on, quite apart from not
+  existing as a "built-in" option at all.
+- **A custom Fluent Bit output plugin** (the other option named) is
+  possible but meaningfully riskier than it was for Fluentd: Fluent Bit's
+  Golang output-plugin interface is still documented, today, as
+  "currently under development but functional" — the same caveat that's
+  applied to it for years — and a C-native plugin means maintaining a
+  custom Fluent Bit build. Neither fits `rules/Rules-of-Rules.md`'s (via
+  the roadmap §5.5) stability bar for Sump-adjacent code.
+
+**Recommended approach instead — reuses only stable, officially
+documented Fluent Bit plugins, with the actual Redis write living in code
+this project owns and tests directly:**
+
+1. **Input side (unchanged in shape from today's Fluentd config)**:
+   Fluent Bit's official `tcp` input + `json` parser, listening on the
+   same port, parsing the same `AsynchronousLogstashHandler`
+   newline-delimited-JSON envelope `log-listener` already sends — the
+   original record string lands in a field (`message`) exactly as it
+   does today.
+2. **Output side**: Fluent Bit's official `tcp` output, configured with
+   `raw_message_key` set to that same field. Per Fluent Bit's own docs,
+   `raw_message_key` sends that field's value "as the raw message payload
+   without additional formatting, bypassing the format option entirely"
+   — i.e. the exact original string, byte-for-byte, no envelope, no added
+   timestamp. This forwards to a local adapter process/port.
+3. **Adapter (new, first-party, in `server/`)**: a small component that
+   accepts that raw string over TCP, performs the same validation the old
+   Ruby plugin did (parse as JSON, require `kind`/`docker_host`, drop
+   otherwise, log the drop), and — only for a record that passes — issues
+   `RPUSH logsump:ingest:v1 <raw string>` via the standard `redis` Python
+   client. This is the one piece that actually talks to Redis, and it's
+   ordinary Python code covered by this project's own pytest suite and
+   OpenTelemetry instrumentation (`cor-CORE.OTEL-001`), not a third-party
+   or experimental plugin.
+
+This is a strictly better fit than either option the roadmap named: no
+dependency on a nonexistent built-in, no dependency on an
+still-experimental plugin interface, and the only genuinely new code
+(the adapter) is something this project fully owns, tests, and
+instruments itself.
+
+## Test plan
+
+At least one test per rule once implementation starts, in
+`server/tests/` (pytest + pytest-asyncio + fakeredis + httpx, per
+`env-TEST-001`): an ingestion-path test for `cor-CORE.INGEST-001`, an
+instrumentation/trace-export test for `cor-CORE.OTEL-001`, and plugin
+manager discovery/opt-out tests for `cor-CORE.PLUGIN-001` (including the
+zero-plugins-installed case).
+
+## Open questions
+
+- ~~**Fluentd → Fluent Bit feasibility** (roadmap §4.2/§12.3)~~ —
+  **resolved 2026-08-24**, see Design/implementation plan above:
+  `tcp` input/`json` parser → `tcp` output with `raw_message_key` → a
+  first-party Python adapter doing the actual `RPUSH`. Neither of the
+  roadmap's two named options (a built-in Fluent Bit Redis output; a
+  custom Fluent Bit output plugin) turned out to be the best fit once
+  checked against current Fluent Bit documentation.
+- **Embedded vs. shared Redis** (roadmap §12.4): not blocking for this
+  requirement's own scope, but the ingestion pipeline's design should not
+  foreclose either option.
+
+## Related
+
+`FEAT-0001-cttc-port-electron-react-python-sump`, `REQ-0002` (Phase 0,
+done — this requirement builds on its toolchain scaffold), `RM-0002`
+(`docs/roadmap/cttc-to-correlator-port.md` §11, Phase 1 row).

@@ -1,0 +1,165 @@
+# `REQ-000014` — Wire up Sump `last_seen_at` tracking
+
+| Field | Value |
+|---|---|
+| **ID** | `REQ-000014` |
+| **Filename** | `REQ-000014-wire-up-sump-last-seen-tracking.md` |
+| **Status** | done |
+| **Opened** | 2026-09-12 |
+| **Targets** | `cor-CORE.PROVISION-001-correlator-instance-catalog` |
+| **Domain** | `CORE.PROVISION` |
+| **Signed-off-by** | olivier-steck |
+
+## Vetted against existing rules
+
+Checked against every rule document: `rules/core/core-rules.md` (no
+conflict — `cor-CORE.PROVISION-002`'s `provisionLocal`/`provisionRemote`
+and `cor-CORE.SHELL-002`'s IPC handlers gain one additional catalog write
+each on their existing success paths; neither rule's own contract changes)
+and `rules/env/env-rules.md` (no conflict — no new dependency, no new
+files needing a new test-glob entry). No new domain, no new rule: this
+completes a column `cor-CORE.PROVISION-001` already specified
+("queryable SQLite columns... timestamps") but never actually wrote to
+after creation.
+
+## Source rules
+
+- **`core` rules**: `cor-CORE.PROVISION-001` (schema owner),
+  `cor-CORE.PROVISION-002` (provisioning success paths, unmodified in
+  contract), `cor-CORE.SHELL-002` (IPC handler success paths, unmodified
+  in contract)
+- **Application area**: `app/lib/catalog.ts`, `app/lib/provision.ts`,
+  `app/shell.ts`
+
+## Summary
+
+Direct user request, surfaced while discussing what correlator records
+about its Sump connections: `sumps.last_seen_at` has existed in the
+schema since `cor-CORE.PROVISION-001` first landed, but nothing ever
+updated it after a row was created — it was always `null`, regardless of
+how many times correlator successfully talked to that Sump. This wires it
+up: every point that already makes a successful, authenticated request to
+a Sump now also stamps the current time onto that Sump's `last_seen_at`.
+
+## Functional requirements
+
+### Requirement 1 — Provisioning success stamps `last_seen_at`
+
+- **Source rule(s)**: `cor-CORE.PROVISION-002`
+- **Application area**: `app/lib/provision.ts`
+- **Description**: `provisionLocal`'s post-provision health check and
+  `provisionRemote`'s *confirmed* health check both stamp the current
+  time on success.
+- **Acceptance criteria**:
+  - `provisionLocal` reaching `active` sets `last_seen_at` to a real,
+    parseable ISO timestamp.
+  - A `provisionLocal` failure (any docker step) leaves `last_seen_at`
+    `null` — no false "seen" claim for a Sump never actually reached.
+  - `provisionRemote`'s best-effort health check only stamps
+    `last_seen_at` when it actually succeeds — an unreachable-but-still-
+    `active` outcome (the existing best-effort-warning posture) does not
+    claim it was seen.
+
+### Requirement 2 — Every successful IPC-bridge request stamps `last_seen_at`
+
+- **Source rule(s)**: `cor-CORE.SHELL-002`
+- **Application area**: `app/shell.ts`
+- **Description**: `query-records`, `list-data-sources`,
+  `set-data-source-privacy`, `download-recording`/`-track`, and
+  `promote-data-stream` all stamp `last_seen_at` on the Sump actually
+  contacted, only after that Sump's response comes back successful.
+- **Acceptance criteria**:
+  - Each of the five call sites above sets `last_seen_at` on success.
+  - A failed request (non-2xx response, or the target Sump not found in
+    the catalog) leaves `last_seen_at` unchanged.
+  - `promote-data-stream` stamps the **parent** Sump (the one actually
+    contacted) — the newly-created child Sump keeps `last_seen_at: null`
+    until it is itself directly contacted.
+
+## Business rules
+
+- None — this is bookkeeping accuracy for an already-specified column,
+  not new user-facing behavior. (No UI currently surfaces `last_seen_at`;
+  it's available via `listSumps()` for a future display if wanted.)
+
+## Non-functional requirements
+
+- **Accessibility**: not applicable — no new UI surface.
+- **Security**: none — no new data crosses a trust boundary; this only
+  records timing of requests correlator already makes.
+- **Performance**: negligible — one extra single-row `UPDATE` per
+  already-in-flight request, on the same open `Catalog` connection where
+  one exists, or one short-lived open/close where none does.
+- **Observability**: this *is* the observability improvement — `sumps`
+  rows now honestly reflect whether/when they were last reached, instead
+  of a permanently-`null` column.
+
+## Design / implementation plan
+
+**Implemented 2026-09-12.**
+
+- `app/lib/catalog.ts`: new `Catalog.touchSump(id: string, timestamp:
+  string): void` — `UPDATE sumps SET last_seen_at = ? WHERE id = ?`,
+  mirroring `setSumpToken`/`setSumpStatus`'s existing shape.
+- `app/lib/provision.ts`: `provisionLocal` calls `touchSump` right after
+  its existing `provision_succeeded` transition. `provisionRemote` calls
+  it only inside the `try` around its own best-effort health check —
+  never in that check's `catch` branch, which stays a log-only warning.
+- `app/shell.ts`: a new local `touchSump(catalogPath, sumpId)` helper
+  (open/touch/close, matching `resolveSump`'s existing shape) is called
+  after the `response.ok` check in `query-records`, `list-data-sources`,
+  and `set-data-source-privacy`. `downloadAndRegister` and
+  `promote-data-stream` already open a `Catalog` instance later in their
+  own success path (to register the download / create the promoted
+  child) — reused that same connection and `now` timestamp rather than
+  opening a second one.
+
+## Test plan
+
+**Landed 2026-09-12**, passing (`npm run test`/`typecheck`/`lint` clean,
+106 tests total in `app/`):
+
+- `app/lib/tests/catalog.test.ts`: new test asserts `touchSump` sets
+  `last_seen_at` and leaves every other column untouched.
+- `app/lib/tests/provision.test.ts`: extended the existing
+  `provisionLocal` success test to assert a real, parseable
+  `last_seen_at`; new test confirms a docker-step failure leaves it
+  `null`; extended the existing `provisionRemote` `BUG-0105` test to
+  assert `last_seen_at` is set on its (successful) health check.
+- `app/tests/shell.test.ts`: extended the existing tests for
+  `query-records`, `list-data-sources`, `set-data-source-privacy`,
+  `download-recording` (success and failure), and `promote-data-stream`
+  to assert `last_seen_at` is (or, on failure, is not) stamped — on the
+  parent, not the child, for `promote-data-stream`.
+- **Real end-to-end verification against an actual Docker daemon**
+  (available in this environment): ran `autoStartLocalSump` directly
+  against a fresh catalog; after the real container reached `/health`,
+  the catalog row's `last_seen_at` held a real, current ISO timestamp,
+  not the fake-clock value any unit test could produce. Containers torn
+  down afterward, no residual state.
+- **Not tested**: `provisionRemote`'s *unreachable* branch (the
+  best-effort-warning path where `last_seen_at` should stay unset) has no
+  fast unit test — `waitForHttpOk`'s 30-second timeout is hardcoded with
+  no override inside `provisionRemote`, so exercising that branch for
+  real would make the test suite 30 seconds slower for one edge case.
+  This was already untested before this REQ (no prior test exercised
+  that branch either); flagged rather than adding a slow test or
+  refactoring `provisionRemote`'s timeout to be configurable, which would
+  be scope creep beyond "wire up last-seen tracking."
+
+## Open questions
+
+- No UI currently displays `last_seen_at` — `App.tsx`'s sump list only
+  shows `name`/`status` today. A natural, small follow-up once there's
+  reason to surface it, not built here.
+- The `active ⇄ unreachable` half of `cor-CORE.PROVISION-004`'s lifecycle
+  state machine (`health_check_failed`/`health_check_recovered` events)
+  is still never triggered anywhere in the codebase — discovered while
+  investigating this REQ, unrelated to `last_seen_at` specifically (that
+  would require a periodic background health-check loop, a materially
+  bigger feature). Flagged for the user as a separate, real gap; not
+  built here.
+
+## Related
+
+`cor-CORE.PROVISION-002`, `cor-CORE.PROVISION-004`, `cor-CORE.SHELL-002`.

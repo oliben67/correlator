@@ -1,0 +1,49 @@
+# `CORE.SUMP` — Sump server and plugin architecture
+
+🗑 **Retired 2026-08-24** — split into three sibling sub-domains of `CORE`,
+each holding one of this domain's three rules: `CORE.INGEST` (log
+ingestion pipeline), `CORE.PLUGIN` (plugin manager), `CORE.OTEL`
+(OpenTelemetry instrumentation). Reason: `Rules-of-Rules.md` §7 caps
+sub-domain nesting at one level, and each of the three concerns this
+domain bundled together turned out to warrant its own domain rather than
+staying flat under one — see those three domains' own files. This file
+and code stay resolvable per `Rules-of-Rules.md` §4/§7; the code is never
+reused.
+
+**Document:** `rules/core/core-rules.md`
+**Defined:** 2026-08-24
+**Parent:** `CORE`
+**Sub-domains:** none
+
+Rules in this domain do not supersede, amend, or contradict any rule in
+another domain unless explicitly stated below against that rule's ID.
+
+## Scope
+
+The Sump server's own data-acquisition and extensibility layer: the log
+ingestion pipeline from a data stream into the Sump's record store,
+OpenTelemetry instrumentation of that pipeline, and the pytest/pluggy-style
+plugin manager (entry-point discovery, hookspecs) that lets an installed
+package extend a Sump's transports and data sources with zero code changes
+to the Sump itself. See `docs/roadmap/cttc-to-correlator-port.md` §4.2,
+§4.3, §5.4, §6.3.
+
+Narrows `CORE`'s scope to the Sump-side transport/ingestion/extensibility
+layer, as distinct from the correlation engine itself (`CORE`'s own rules,
+e.g. `cor-CORE-001`) — this domain is about how telemetry/log data gets
+into and around a Sump, not about how it's matched and presented once
+there. Everything true of `CORE`'s Scope and Relationship-to-other-domains
+applies here too, unless explicitly overridden below.
+
+## Relationship to other domains
+
+None.
+
+## Contents
+
+- Scope
+- Relationship to other domains
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this domain yet.)*

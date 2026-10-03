@@ -1,0 +1,64 @@
+# `RM-NNNN` roadmap — cttc-to-correlator
+
+**Name:** cttc-to-correlator
+**Source:** docs/roadmap/cttc-to-correlator-port.md
+**Added:** 2026-08-24
+**Last updated:** 2026-08-24
+
+## Items
+
+| ID | Title | Status | Linked | Signed-off-by | Notes |
+|---|---|---|---|---|---|
+| `RM-0001` | Phase 0: Foundations | Done | `REQ-0002` | olivier-steck | Toolchains + CI stood up for both app and server; naming locked. Key deliverables: esbuild/TS/Vitest/Biome app scaffold; uv/ruff/ty/pytest server scaffold; Python/Redis/FluentBit/OTel server scaffold; CI on push for both. (§11) |
+| `RM-0002` | Phase 1: Sump server core | In progress | `REQ-0003` | olivier-steck | Server skeleton with the new ingestion pipeline. Key deliverables: FluentBit swap-in (or adapter, per §4.2 spike); OpenTelemetry instrumentation baked in from the start; pytest/pluggy-style plugin manager + hookspecs (§5.4), entry-point discovery, no plugins registered yet. (§11) |
+| `RM-0003` | Phase 2: Provisioning + catalog | Not triaged | *(none)* | olivier-steck | Sump install flow + local metadata store, built to the stability bar in §5.5. Key deliverables: Docker-detect/local-or-SSH-provision flow; `.correlator/` JSON+SQLite catalog; unified auth token; explicit Sump lifecycle state machine with state-transition test coverage; cttc's 19 Gateway/Docker-host/daemon bugs ported to a regression corpus. (§11) |
+| `RM-0004` | Phase 3: Data-stream SSH plugin | Not triaged | *(none)* | olivier-steck | First data-stream plugin, self-host detection. Key deliverables: ported `SSHTransport`/`LocalTransport`, packaged as an installable entry-point plugin implementing `register_transport` + `register_data_source`; self-filter w/ opt-in self-watch. (§11) |
+| `RM-0005` | Phase 4: App shell parity | Not triaged | *(none)* | olivier-steck | Electron+React+TS+Jotai+esbuild scaffold wired to new Sump API. Key deliverables: window/dialog shell, IPC bridge, esbuild watch-mode HMR loop. (§11) |
+| `RM-0006` | Phase 5: Core correlation UX parity | Not triaged | *(none)* | olivier-steck | The non-negotiable UX (§2) working end-to-end. Key deliverables: charts, shared timeline, event-density lanes, virtual-scrolled log panels, bidirectional click-correlate. (§11) |
+| `RM-0007` | Phase 6: Recording/track/project data model | Not triaged | *(none)* | olivier-steck | File formats + `.correlator` projects. Key deliverables: `.recording`/`.track` (renamed archive format), default project, virtual folders, file-association open handlers. (§11) |
+| `RM-0008` | Phase 7: Data-stream logstream plugin | Not triaged | *(none)* | olivier-steck | Second data-stream plugin. Key deliverables: upstream `log-sump` survey (blocking, see §6.4) → stdout/stderr adapter design → implementation. (§11) |
+| `RM-0009` | Phase 8: Secondary-Sump federation | Not triaged | *(none)* | olivier-steck | Mesh/promotion + per-user privacy. Key deliverables: promotion flow, shared-auth reuse (§5.3), per-user data-stream catalog + privacy flag. Depends on the per-user identity open question (§7.3/§12). (§11) |
+| `RM-0010` | Phase 9: Packaging/distribution parity | Not triaged | *(none)* | olivier-steck | Installers + release pipeline. Key deliverables: electron-builder installers (NSIS/DMG/AppImage), Sump image publishing. (§11) |
+| `RM-0011` | Phase 10: Kibana-oriented plugin (exploratory) | Not triaged | *(none)* | olivier-steck | Validate plugin interface against a non-container source. Design spike only, no committed implementation date. (§11) |
+
+## Status values
+
+- **Not triaged** — ingested; no `FEAT-`/`REQ-` for it yet.
+- **Triaged** — a `FEAT-NNNN` exists for this item (see its `Roadmap` field).
+- **In progress** — the linked `FEAT-` was promoted to a `REQ-NNNN` that is not yet done.
+- **Done** — the linked `REQ-NNNN` is complete.
+
+## How this file is maintained
+
+- `/roadmap-add <name> <file>` creates this file (this template, once)
+  and parses `<file>` into one `RM-NNNN` row per distinct item it
+  identifies (`Not triaged`, globally next ID across every named
+  roadmap — never reused, same as `FEAT-NNNN`), `Signed-off-by` set per
+  `CODE-OF-CONDUCT.md` §2.
+- `/roadmap-update <name> <file>` re-reads `<file>` as the new full,
+  authoritative version of this roadmap: adds rows for new items,
+  updates matched rows' `Title`/`Notes` (matched by title/description
+  similarity — ask the user rather than guessing when ambiguous), and
+  flags in `Notes` (never deletes) any row whose item no longer appears
+  in the new file. Updates `Source`/`Last updated` above.
+- `/roadmap-merge <name> <update file>` treats `<update file>` as a
+  partial delta, not the full roadmap: only adds/updates the rows it
+  actually contains, with the same matching rule as `-update`. Does not
+  compare against or flag rows the delta doesn't mention, and does not
+  change `Source` — only `Last updated`.
+- `/roadmap-remove <name>` deletes this file and its `roadmaps.md` entry
+  outright **only if no row's `Linked` field is set**. If any row is
+  linked to a `FEAT-`/`REQ-`, deleting would break that cross-reference
+  (`rules/Rules-of-Rules.md` §4's "never delete, retire in place"
+  principle applies here too) — instead it adds the `Retired` field
+  above, marks this roadmap `retired` in `roadmaps.md`, and leaves every
+  row and ID exactly as they are, resolvable, just excluded from
+  `/show-backlog`'s active Roadmap section going forward.
+- A row stays `Not triaged` until a human decides it's worth tracking
+  inside catalyst, at which point `/create-feature` opens its `FEAT-NNNN`
+  (citing this row's `RM-NNNN` ID in the feature's own `Roadmap` field).
+- From there, the normal `FEAT-` → `REQ-` promotion applies
+  (`rules/Rules-of-Rules.md` §9/§10, catalyst framework `INVARIANTS.md`
+  INV-9); this file's `Status`/`Linked` columns always mirror whichever
+  artifact is currently linked, refreshed by `/show-backlog` — never
+  edited here directly.

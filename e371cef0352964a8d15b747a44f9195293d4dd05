@@ -1,0 +1,43 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.CORRELATE`
+- **Status**: ❌ not implemented
+- **Targets**: `cor-CORE.CORRELATE-001`, `cor-CORE.CORRELATE-002`, `cor-CORE.CORRELATE-003`, `cor-CORE.CORRELATE-004`, `cor-CORE.CORRELATE-005`
+
+## Rule
+
+Once a Sump is connected, correlator renders an actual correlation view
+for it: a data-source picker (defaulting to the first available source),
+a fixed recent window of that source's records (default 15 minutes,
+manually refreshable — never auto-following "now"), and the three
+existing correlation-engine components (`cor-CORE.CORRELATE-002`'s chart
+strip for the `cpu_pct` metric of the source's first-seen container,
+`cor-CORE.CORRELATE-003`'s event-density lane, `cor-CORE.CORRELATE-004`'s
+virtualized log panel) all reading the same fetched window through
+`cor-CORE.CORRELATE-001`'s shared viewport/cursor state, with
+`cor-CORE.CORRELATE-005`'s click-to-correlate wiring intact end-to-end.
+
+## Notes
+
+- Source: `docs/roadmap/cttc-feature-parity.md` §1.1/§4 (Phase 11,
+  `RM-000012`) — the correlation engine (`-001` through `-005`) was
+  fully built and unit-tested but never imported by `App.tsx`; this rule
+  closes that gap with the minimal real data path, not a redesign.
+- Explicitly deferred (later roadmap phases, not this rule): live/analysis
+  mode toggle and auto-follow-"now" semantics (cttc's `LIVE` domain),
+  multi-sump switching, a metric-field picker, multi-container charting.
+- Related rules: `cor-CORE.QUERY-002` (`GET /records`, the data source),
+  `cor-CORE.FEDERATION-002` (`list-data-sources`), `cor-CORE.SHELL-002`
+  (existing `query-records`/`list-data-sources` IPC channels, reused
+  unmodified — no new IPC surface needed for this rule).
+- Implementation notes filled in once built.
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

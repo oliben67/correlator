@@ -1,0 +1,35 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.SUMP`
+- **Status**: 🗑 retired 2026-08-24 — superseded by `cor-CORE.INGEST-001`; `CORE.SUMP` split into `CORE.INGEST`/`CORE.PLUGIN`/`CORE.OTEL`
+- **Targets**: none (foundational rule for this domain)
+
+## Rule
+
+A Sump forwards each connected data stream's log lines through a
+structured ingestion pipeline (container stdout/stderr → structured
+record → the Sump's record store) using Fluent Bit as the forwarding
+agent, reproducing the record shape and delivery contract cttc's Fluentd
+config + custom Ruby output plugin currently provide, so downstream
+consumers (`log-listener`'s ingest logic and its successors) keep working
+against the same record shape.
+
+## Notes
+
+- Source: `docs/roadmap/cttc-to-correlator-port.md` §4.2 ("Fluentd →
+  Fluent Bit") and §11 Phase 1. Whether this is realized as a Fluent Bit
+  output plugin or Fluent Bit's built-in Redis output reshaped on the
+  ingestion side is an open implementation choice, explicitly deferred to
+  a Phase 1 spike (§4.2) — this rule states the required end-to-end
+  behavior, not the chosen mechanism.
+- Related rules: `cor-CORE.SUMP-002`, `cor-CORE.SUMP-003`.
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

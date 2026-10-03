@@ -1,0 +1,56 @@
+# `FEAT-000003` — Sump management and switcher UI
+
+| Field | Value |
+|---|---|
+| **ID** | `FEAT-000003` |
+| **Filename** | `FEAT-000003-sump-management-and-switcher-ui.md` |
+| **Status** | shipped |
+| **Opened** | 2026-09-12 |
+| **Area** | Sump lifecycle UX |
+| **Roadmap** | `RM-000013` |
+| **Requirement(s)** | `REQ-000017` |
+| **Signed-off-by** | olivier-steck |
+
+## Description
+
+Once more than one Sump exists in the catalog (federation already
+creates secondary rows; nothing stops a user connecting a second
+top-level one), correlator gets an actual multi-Sump management surface:
+a switcher to pick which Sump is primary, rename, and uninstall/
+disconnect — the `cor-CORE.PROVISION-006` "Add Sump" chooser's natural
+sequel now that the empty-catalog case is solved.
+
+## Motivation
+
+`docs/roadmap/cttc-feature-parity.md` §1.2/§5.1 found the catalog schema
+already supports multiple Sumps but nothing in the UI models "which one
+is active," and flagged this as a blocking decision before any
+Sump-management UI could be designed. The user resolved it directly:
+adopt a full multi-Sump switcher model, not the lighter single-primary-
+plus-federation-only alternative. Per the user's own framing: correlator
+has one concept here — the log Sump, sitting in the catalog, granting
+correlator access to data — not a separate "gateway"/"docker host"
+vocabulary layered on top of it.
+
+## Rough scope
+
+In: an explicit "primary Sump" concept persisted across restarts
+(defaulting to the first live Sump until a user picks one), a switcher UI
+listing every live Sump, rename, and uninstall/disconnect — including
+wiring the already-written, already-unit-tested `uninstallLocal`/
+`uninstallRemote` functions to the app for the first time. Out (deferred):
+editing an existing connection's host/port/token (rename only), the
+data-stream picker/toggle UI (separable — its own follow-up REQ under
+this same roadmap item), and first-launch splash/step-narration
+(Phase 16 scope).
+
+## Open questions
+
+- None blocking — see `REQ-000017` for the resolved design decisions
+  (the "primary" naming to avoid colliding with `SumpState`'s existing
+  `"active"`, the SSH-target persistence gap `uninstallRemote` needed
+  closed, the three-way uninstall/disconnect dispatch).
+
+## Related
+
+`RM-000013`, `REQ-000017`.

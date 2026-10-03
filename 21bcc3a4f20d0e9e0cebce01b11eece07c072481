@@ -1,0 +1,94 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.PROVISION`
+- **Status**: ✅ implemented
+- **Targets**: `cor-CORE.PROVISION-005` (retired, superseded by this rule)
+
+## Rule
+
+Whenever the instance catalog holds zero non-`retired` Sump rows (first
+launch, or every prior Sump having been removed/retired), correlator's
+main window renders an interactive chooser instead of provisioning
+anything automatically. The chooser always offers two top-level actions:
+
+1. **Connect to an existing Sump** — the user supplies its host, port,
+   and (if it requires one) auth token; correlator verifies reachability
+   via an unauthenticated `GET /health` before registering it, and never
+   installs or manages anything for it.
+2. **Deploy (install) a new Sump** — a single action that auto-routes on
+   local Docker availability (`cor-CORE.PROVISION-002`'s
+   `detectLocalDocker`): if Docker is available, it installs locally
+   (built from the bundled `server/` Dockerfile/compose unit, no registry
+   dependency); if Docker is not available, it can only deploy remotely
+   over SSH (the user still supplies an SSH target — Docker's absence
+   decides *which mechanism* Deploy uses, not that no input is needed).
+
+No option runs automatically or with default parameters beyond sensible
+placeholders; each requires explicit user input and an explicit submit
+action. Nothing is provisioned or registered until the user picks one and
+submits it.
+
+## Notes
+
+- Source: direct user request, refining and ultimately replacing
+  `cor-CORE.PROVISION-005`'s silent, zero-prompt auto-start — the user
+  explicitly asked for that silence to be removed, not revised.
+- Related rules: `cor-CORE.PROVISION-001` (the catalog written to),
+  `cor-CORE.PROVISION-002` (`detectLocalDocker`/`provisionLocal`/
+  `provisionRemote`, reused; gains a new `connectExistingSump` function
+  for the "connect to existing" path), `cor-CORE.PROVISION-003`
+  (`getOrCreateToken`, reused for both deploy paths), `cor-CORE.PROVISION-004`
+  (the lifecycle transitions the deploy paths still drive; "connect
+  existing" registers `active` directly, no `provisioning` interim state,
+  since there's no installation side effect to recover from mid-crash),
+  `cor-CORE.SHELL-002` (four new IPC channels added to the existing
+  bridge: `detect-docker`, `connect-existing-sump`, `install-local-sump`,
+  `install-remote-sump`).
+- New catalog value: `SumpRow.connectionType` gains `"external"` (a Sump
+  correlator didn't provision and owns no lifecycle for — no recorded
+  `ImageSource`, nothing to uninstall) alongside the existing `"local"`/
+  `"ssh"`.
+- Known, carried-forward limitation: `cor-CORE.PACKAGING-003`'s release
+  workflow has never published a `:latest` tag to GHCR. Remote deploy's
+  `"registry"` source will fail at `docker pull` on the remote host until
+  that's fixed — this is exactly the path a no-Docker user is routed to,
+  since remote-via-SSH is their only deploy option. Not worked around
+  with a from-source-over-SSH build, which would reopen `BUG-0105`
+  (the remote SSH command must never invoke `git`/`clone`). Surfaced in
+  the UI itself (an editable image-ref field with a visible warning), not
+  silently hidden.
+- Implemented: `app/lib/local-sump.ts` (renamed from `auto-start.ts` —
+  `hasLiveSump`, `resolveServerResourcesDir`, `installLocalSump`),
+  `app/lib/provision.ts` (`connectExistingSump`), `app/lib/catalog.ts`
+  (`connectionType` widened), `app/shell.ts` (`detect-docker`,
+  `connect-existing-sump`, `install-local-sump`, `install-remote-sump`
+  handlers; `runAutoStartLocalSump`/`sumps-changed` removed), `app/main.cjs`
+  (auto-start call removed), `app/preload.cjs`/
+  `app/renderer/src/correlator-api.d.ts` (four new bridge methods,
+  `onSumpsChanged` removed), `app/renderer/src/AddSump.tsx` (new),
+  `app/renderer/src/App.tsx` (renders `AddSump` in the empty-catalog case).
+- Tested: see `REQ-000015`'s Test plan for the full breakdown. 114 tests
+  total across the app workspace (verified 2026-09-12): `lib/tests/
+  local-sump.test.ts` (13, renamed from `auto-start.test.ts`), `lib/tests/
+  provision.test.ts` (18, +4 for `connectExistingSump`), `lib/tests/
+  catalog.test.ts` (8, +1 for `connectionType: "external"`), `tests/
+  shell.test.ts` (26, +8 for the four new IPC handlers). `npm run test`/
+  `typecheck`/`lint` all clean. Verified for real against an actual
+  Docker daemon (available in this environment): ran `installLocalSump`
+  directly — container built/started/reached `active`, `lastSeenAt`
+  stamped with a real timestamp, torn down after. No automated test
+  exists for `AddSump.tsx` itself — this repo has no renderer/component
+  test infrastructure; coverage is typecheck-only for that file, full
+  test coverage for everything it calls underneath. Remote deploy's real
+  end-to-end path (an actual SSH target) was not verified — no second
+  host available in this sandbox.
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

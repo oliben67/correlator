@@ -1,0 +1,193 @@
+# `REQ-000017` — Phase 12: Sump management UI
+
+| Field | Value |
+|---|---|
+| **ID** | `REQ-000017` |
+| **Filename** | `REQ-000017-phase-12-sump-management-ui.md` |
+| **Status** | done |
+| **Opened** | 2026-09-12 |
+| **Targets** | `cor-CORE.PROVISION-007` |
+| **Domain** | `CORE.PROVISION` |
+| **Feature** | `FEAT-000003` |
+| **Signed-off-by** | olivier-steck |
+
+## Vetted against existing rules
+
+Checked against every rule document: `rules/core/core-rules.md` (no
+conflict — `cor-CORE.PROVISION-001` through `-006` are extended
+additively, none contradicted; `cor-CORE.PROVISION-004`'s `retire`
+transition is reused unchanged; `cor-CORE.SHELL-002`'s IPC bridge gets
+four new channels, same additive pattern `REQ-000015` already used
+twice) and `rules/env/env-rules.md` (no conflict — no new dependency;
+the new component gets typecheck-only coverage, same treatment
+`AddSump.tsx`/`Correlate.tsx` already have since `env-TEST-002`'s glob
+structurally excludes `.tsx`).
+
+## New rules proposed
+
+- [`cor-CORE.PROVISION-007-sump-management-and-switcher`](../rules/core/cor-CORE.PROVISION-007-sump-management-and-switcher.md) — ❌ not implemented. See that file for the full rule text.
+
+## Source rules
+
+- **`core` rules**: `cor-CORE.PROVISION-002` (`uninstallLocal`/
+  `uninstallRemote`, existing, wired to IPC for the first time),
+  `cor-CORE.PROVISION-004` (`retire` transition, reused as-is),
+  `cor-CORE.PROVISION-006` (the "Add Sump" chooser, reused unchanged),
+  `cor-CORE.SHELL-002` (four new IPC channels)
+- **Application area**: `app/lib/catalog.ts`, `app/lib/provision.ts`,
+  `app/shell.ts`, `app/preload.cjs`,
+  `app/renderer/src/correlator-api.d.ts`,
+  `app/renderer/src/SumpSwitcher.tsx` (new), `app/renderer/src/App.tsx`
+
+## Summary
+
+`docs/roadmap/cttc-feature-parity.md`'s §1.2/§5.1 blocking finding: the
+catalog already tolerates multiple Sump rows, but nothing lets a user
+add a second one deliberately, switch between existing ones, rename one,
+or uninstall/disconnect one. This requirement resolves that gap per the
+user's explicit choice of cttc's full multi-Sump-switcher model over a
+lighter single-primary-plus-federation-only alternative, scoped to what
+one implementation pass can responsibly cover (see `FEAT-000003`'s
+"Rough scope" for what's deliberately deferred).
+
+## Functional requirements
+
+### Requirement 1 — Primary-Sump selection persists and defaults sanely
+
+- **Source rule(s)**: `cor-CORE.PROVISION-007`
+- **Application area**: `app/lib/catalog.ts`
+- **Description**: a new `app_settings` key-value table stores which
+  Sump id is primary; `getPrimarySumpId`/`setPrimarySumpId` read/write it,
+  `setPrimarySumpId(null)` deletes the row rather than storing an empty
+  value.
+- **Acceptance criteria**:
+  - `getPrimarySumpId()` returns `null` before any selection is ever made.
+  - `setPrimarySumpId(id)` then `getPrimarySumpId()` round-trips exactly.
+  - `setPrimarySumpId(null)` clears it back to `null`.
+  - `App.tsx` falls back to the first live Sump whenever
+    `getPrimarySumpId()` returns `null` or an id not present among live
+    Sumps (e.g. after that Sump was uninstalled).
+
+### Requirement 2 — Uninstall/disconnect dispatches correctly per connection type
+
+- **Source rule(s)**: `cor-CORE.PROVISION-007`
+- **Application area**: `app/lib/provision.ts`
+- **Description**: a new `uninstallSump(catalog, sumpId, options)`
+  dispatcher reads the target row's `connectionType` and calls the right
+  teardown path; `provisionRemote` is amended to persist its `SshTarget`
+  in the Sump's `catalogJson` so a later uninstall can reconstruct it
+  without asking the user again.
+- **Acceptance criteria**:
+  - `connectionType: "local"` → delegates to the existing
+    `uninstallLocal` unchanged.
+  - `connectionType: "ssh"` → parses the persisted `SshTarget` from
+    `catalogJson` and delegates to the existing `uninstallRemote`; throws
+    a clear error if no target was ever persisted (a pre-existing
+    ssh-connected Sump from before this requirement).
+  - `connectionType: "external"` → no docker/ssh side effect; clears the
+    auth token and transitions the row straight to `retired`.
+  - In every branch, if the uninstalled Sump was the primary, the
+    primary selection is cleared.
+
+### Requirement 3 — Rename and switch are exposed over IPC and in the UI
+
+- **Source rule(s)**: `cor-CORE.PROVISION-007`
+- **Application area**: `app/shell.ts`, `app/preload.cjs`,
+  `app/renderer/src/correlator-api.d.ts`,
+  `app/renderer/src/SumpSwitcher.tsx`
+- **Description**: four new IPC channels (`get-primary-sump-id`,
+  `select-primary-sump`, `rename-sump`, `uninstall-sump`) and a new
+  `SumpSwitcher` component render every live Sump with a "Set as
+  primary" action (disabled when already primary), an inline rename
+  control, and an "Uninstall"/"Disconnect" action labeled by
+  `connectionType`; the existing `AddSump` component is reused unchanged
+  underneath an "Add another Sump" toggle.
+- **Acceptance criteria**:
+  - `select-primary-sump` rejects an unknown or `retired` sump id with a
+    clear error rather than silently no-op-ing.
+  - `App.tsx` renders `SumpSwitcher` instead of the old bare `<ul>`
+    whenever `liveSumps.length > 0`, and keys `<Correlate>` off the
+    resolved primary/fallback Sump rather than always
+    `liveSumps[0]`.
+  - Uninstalling the currently-primary Sump in the UI causes the view to
+    fall back to another live Sump (or back to the empty-catalog
+    `AddSump` screen if none remain) on the next refresh.
+
+## Business rules
+
+- "Primary" is a UI-selection concept and must never be confused with or
+  stored using `SumpState`'s existing `"active"` reachability value —
+  the two are independent axes (a Sump can be primary and unreachable at
+  the same time).
+
+## Non-functional requirements
+
+- **Accessibility**: native `<select>`/`<button>`/`<input>` elements
+  only, no custom widgets.
+- **Security**: no new data leaves the existing trust boundary; the four
+  new IPC channels operate only on the local catalog and, for uninstall,
+  the same `docker compose`/`ssh` mechanisms `cor-CORE.PROVISION-002`
+  already uses.
+- **Performance**: not applicable — user-triggered actions only, no
+  polling.
+- **Observability**: action errors surface as plain inline text,
+  matching `AddSump.tsx`'s existing convention.
+
+## Design / implementation plan
+
+**Implemented 2026-09-12.**
+
+- `app/lib/catalog.ts`: new `app_settings` table; `getPrimarySumpId`,
+  `setPrimarySumpId`, `renameSump`.
+- `app/lib/provision.ts`: `provisionRemote` persists `sshTarget` in
+  `catalogJson`; new `parseSshTarget`; new `uninstallSump` dispatcher.
+- `app/shell.ts`: `get-primary-sump-id`, `select-primary-sump`,
+  `rename-sump`, `uninstall-sump` handlers.
+- `app/preload.cjs` / `app/renderer/src/correlator-api.d.ts`: expose the
+  four new methods.
+- `app/renderer/src/SumpSwitcher.tsx` (new): the switcher/rename/
+  uninstall UI, reusing `AddSump` (which gained an optional `heading`
+  prop so its "No sumps provisioned yet." text doesn't render when it's
+  embedded here, where Sumps already exist) for adding another Sump.
+- `app/renderer/src/App.tsx`: resolves the active Sump via
+  primary-id-or-first-live-Sump, renders `SumpSwitcher`.
+
+## Test plan
+
+**Landed 2026-09-12**, passing (`npm run test`/`typecheck`/`lint` clean,
+147 tests total in `app/`, up from 128):
+
+- `app/lib/tests/catalog.test.ts` (+6): primary-id round-trip/default/
+  overwrite/clear/survives-reopen, `renameSump`.
+- `app/lib/tests/provision.test.ts` (+7): `provisionRemote` persists
+  `sshTarget`; `uninstallSump`'s three dispatch branches (local, ssh
+  using the persisted target, ssh with no persisted target throws,
+  external) plus the primary-clearing side effect (and that it leaves an
+  unrelated primary selection untouched).
+- `app/lib/tests/shell.test.ts` (+6): all four new IPC handlers,
+  including `select-primary-sump` rejecting an unknown or `retired` id.
+- `SumpSwitcher.tsx`/`App.tsx`: typecheck-only (vitest's `.tsx`
+  exclusion, existing precedent).
+- **Real end-to-end verification against an actual Docker daemon**:
+  provisioned a real local Sump (port 18765, since a pre-existing,
+  unrelated `shared-log-sump-1` container already held 8765 in this
+  sandbox — left untouched), round-tripped the primary selection,
+  renamed it, confirmed `GET /health` reachable, then ran `uninstallSump`
+  (a real `docker compose down --rmi all`) and confirmed: the row landed
+  `retired` with the primary selection cleared, and the container was
+  actually gone (a follow-up `GET /health` failed to connect, not just a
+  catalog-side status flip). Torn down cleanly, no residual containers.
+- **Not verified**: the `ssh` dispatch branch beyond mock-spawn/unit
+  tests (no second host in this sandbox, same limitation every prior
+  REQ touching SSH has stated). Real click-through in a live Electron
+  window (no display server here).
+
+## Open questions
+
+- None blocking — the data-stream picker/toggle UI is explicitly deferred
+  to its own follow-up requirement under `RM-000013`, not an open
+  question for this one.
+
+## Related
+
+`RM-000013`, `FEAT-000003`, `cor-CORE.PROVISION-006`.

@@ -1,0 +1,62 @@
+# Core rules (`cor`)
+
+The single rule document for correlator so far — covers all of the
+project's behavior until a natural second seam (e.g. ingestion vs.
+correlation engine vs. output/reporting) emerges. See
+[`../Rules-of-Rules.md`](../Rules-of-Rules.md) for the meta-rules governing
+this document, and ["Which document does a rule belong in?"](../Rules-of-Rules.md#which-document-does-a-rule-belong-in)
+for when/how to split it.
+
+## Contents
+
+- [Core correlation](#core-correlation) — `CORE`
+- [Sump server and plugin architecture (retired)](#sump-server-and-plugin-architecture-retired) — `CORE.SUMP` 🗑
+- [Log ingestion pipeline](#log-ingestion-pipeline) — `CORE.INGEST`
+- [Plugin manager and extensibility](#plugin-manager-and-extensibility) — `CORE.PLUGIN`
+- [OpenTelemetry instrumentation](#opentelemetry-instrumentation) — `CORE.OTEL`
+
+## Core correlation
+
+> **Domain:** `CORE` — see [`../domains/cor-CORE-telemetry-log-correlation.md`](../domains/cor-CORE-telemetry-log-correlation.md).
+
+| Rule | Status | Summary |
+|---|---|---|
+| [`cor-CORE-001-telemetry-log-correlation`](cor-CORE-001-telemetry-log-correlation.md) | ❌ not implemented | Associate container telemetry with the service logs from the same container/time window. |
+
+## Sump server and plugin architecture (retired)
+
+> **Domain:** `CORE.SUMP` 🗑 retired 2026-08-24 — see [`../domains/cor-CORE.SUMP-sump-server-and-plugin-architecture.md`](../domains/cor-CORE.SUMP-sump-server-and-plugin-architecture.md). Split into `CORE.INGEST`/`CORE.PLUGIN`/`CORE.OTEL` below; rules kept here, retired in place, never deleted.
+
+| Rule | Status | Summary |
+|---|---|---|
+| [`cor-CORE.SUMP-001-log-ingestion-pipeline`](cor-CORE.SUMP-001-log-ingestion-pipeline.md) | 🗑 retired 2026-08-24 — superseded by `cor-CORE.INGEST-001` | Forward data-stream log lines through a structured Fluent-Bit-based ingestion pipeline into the Sump's record store. |
+| [`cor-CORE.SUMP-002-opentelemetry-instrumentation`](cor-CORE.SUMP-002-opentelemetry-instrumentation.md) | 🗑 retired 2026-08-24 — superseded by `cor-CORE.OTEL-001` | Instrument the Sump server with OpenTelemetry traces/metrics from the start. |
+| [`cor-CORE.SUMP-003-plugin-manager`](cor-CORE.SUMP-003-plugin-manager.md) | 🗑 retired 2026-08-24 — superseded by `cor-CORE.PLUGIN-001` | Expose a pytest/pluggy-style plugin manager with entry-point discovery and fixed hookspecs. |
+
+## Log ingestion pipeline
+
+> **Domain:** `CORE.INGEST` — see [`../domains/cor-CORE.INGEST-log-ingestion-pipeline.md`](../domains/cor-CORE.INGEST-log-ingestion-pipeline.md).
+
+| Rule | Status | Summary |
+|---|---|---|
+| [`cor-CORE.INGEST-001-log-ingestion-pipeline`](cor-CORE.INGEST-001-log-ingestion-pipeline.md) | ❌ not implemented | Forward data-stream log lines through a structured Fluent-Bit-based ingestion pipeline into the Sump's record store. |
+
+## Plugin manager and extensibility
+
+> **Domain:** `CORE.PLUGIN` — see [`../domains/cor-CORE.PLUGIN-plugin-manager-and-extensibility.md`](../domains/cor-CORE.PLUGIN-plugin-manager-and-extensibility.md).
+
+| Rule | Status | Summary |
+|---|---|---|
+| [`cor-CORE.PLUGIN-001-plugin-manager`](cor-CORE.PLUGIN-001-plugin-manager.md) | ❌ not implemented | Expose a pytest/pluggy-style plugin manager with entry-point discovery and fixed hookspecs. |
+
+## OpenTelemetry instrumentation
+
+> **Domain:** `CORE.OTEL` — see [`../domains/cor-CORE.OTEL-opentelemetry-instrumentation.md`](../domains/cor-CORE.OTEL-opentelemetry-instrumentation.md).
+
+| Rule | Status | Summary |
+|---|---|---|
+| [`cor-CORE.OTEL-001-opentelemetry-instrumentation`](cor-CORE.OTEL-001-opentelemetry-instrumentation.md) | ❌ not implemented | Instrument the Sump server with OpenTelemetry traces/metrics from the start. |
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed yet.)*

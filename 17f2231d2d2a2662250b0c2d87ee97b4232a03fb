@@ -1,0 +1,101 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.PROVISION`
+- **Status**: ✅ implemented
+- **Targets**: none (new)
+
+## Rule
+
+Once the catalog holds more than one non-`retired` Sump row, correlator
+exposes an explicit **primary Sump** concept and a switcher UI to manage
+it, rather than always operating on an arbitrary first row:
+
+1. **Primary selection**: exactly one Sump may be the primary at a time,
+   persisted in the catalog so it survives a restart. Until a user
+   explicitly picks one, the primary defaults to the first live
+   (non-`retired`) Sump — this is a UI-selection concept, distinct from
+   `cor-CORE.PROVISION-004`'s `SumpState.active` (which means reachable,
+   not user-selected); the two must never be conflated in code or naming.
+2. **Switch**: a user may set any live Sump as primary at any time.
+3. **Rename**: a user may rename any Sump. Editing its underlying
+   connection (host/port/token) is out of scope for this rule.
+4. **Uninstall/disconnect**: a user may remove any Sump. The action taken
+   depends on `connectionType`: `"local"` and `"ssh"` Sumps are actually
+   torn down (`docker compose down`, respectively over SSH) via the
+   already-existing `uninstallLocal`/`uninstallRemote` functions;
+   `"external"` (connect-only) Sumps have no owned lifecycle to tear
+   down and are simply retired from the catalog. In every case, if the
+   removed Sump was the primary, the primary selection is cleared so the
+   first-live-Sump default takes back over.
+
+No option here provisions anything new — that remains
+`cor-CORE.PROVISION-006`'s "Add Sump" chooser, reused unchanged and made
+reachable again once a Sump already exists (not reserved for the
+empty-catalog case only).
+
+## Notes
+
+- Source: `docs/roadmap/cttc-feature-parity.md` §1.2/§5.1 (Phase 12,
+  `RM-000013`), direct user request to resolve §5.1 in favor of a full
+  multi-Sump-switcher model rather than a lighter single-primary-plus-
+  federation-only alternative. Per the user's own framing: correlator's
+  vocabulary here is the log Sump alone — a catalog-resident entity that
+  grants correlator access to data — not a separate "gateway"/"docker
+  host" concept layered on top of it (that vocabulary belongs to cttc's
+  own prior design, not correlator's).
+- Deliberately scoped down from cttc's fuller equivalent surface: no
+  host/port/token editing (rename only), no data-stream picker/toggle UI
+  (separable — left for its own follow-up requirement under `RM-000013`),
+  no splash/step sequencing for first launch (Phase 16 scope).
+- A real gap closed as part of this rule, not a pre-existing solved
+  problem: `provisionRemote` (`cor-CORE.PROVISION-002`) never persisted
+  the `SshTarget` it was called with, so `uninstallRemote` had nothing to
+  reconstruct it from later. This rule's implementation persists it in
+  the Sump's `catalogJson` alongside the existing `imageSource`.
+- Related rules: `cor-CORE.PROVISION-001` (the catalog gains a new
+  `app_settings` key-value table for the primary-Sump id — the first
+  catalog state that isn't itself a Sump/data-stream/recording/track
+  row), `cor-CORE.PROVISION-002` (`uninstallLocal`/`uninstallRemote`,
+  already written and unit-tested, wired to an IPC handler for the first
+  time here via a new dispatcher), `cor-CORE.PROVISION-004` (the `retire`
+  transition, reused unchanged), `cor-CORE.PROVISION-006` (the "Add Sump"
+  chooser, reused unchanged, now reachable from the switcher UI too),
+  `cor-CORE.SHELL-002` (four new IPC channels added additively:
+  `get-primary-sump-id`, `select-primary-sump`, `rename-sump`,
+  `uninstall-sump`).
+- Implemented: `app/lib/catalog.ts` (new `app_settings` table,
+  `getPrimarySumpId`/`setPrimarySumpId`/`renameSump`), `app/lib/provision.ts`
+  (`provisionRemote` now persists `sshTarget` in `catalogJson`; new
+  `parseSshTarget`, `uninstallSump` dispatcher), `app/shell.ts` (four new
+  IPC handlers), `app/preload.cjs`/`app/renderer/src/correlator-api.d.ts`
+  (four new bridge methods), `app/renderer/src/SumpSwitcher.tsx` (new),
+  `app/renderer/src/AddSump.tsx` (gained an optional `heading` prop so it
+  can be reused inline once Sumps already exist, not just in the
+  empty-catalog case), `app/renderer/src/App.tsx` (resolves the active
+  Sump via primary-id-or-first-live-Sump, renders `SumpSwitcher`).
+- Tested: 147 tests total across the app workspace (up from 128,
+  verified 2026-09-12): `lib/tests/catalog.test.ts` (14, +6 for primary-id
+  and rename), `lib/tests/provision.test.ts` (25, +7 for `sshTarget`
+  persistence and `uninstallSump`'s three dispatch branches), `tests/
+  shell.test.ts` (32, +6 for the four new IPC handlers).
+  `SumpSwitcher.tsx`/`App.tsx` are typecheck-only (no renderer/component
+  test infrastructure exists in this repo). `npm run test`/`typecheck`/
+  `lint` all clean. Verified for real against an actual Docker daemon:
+  provisioned a real local Sump, round-tripped the primary selection,
+  renamed it, confirmed `GET /health` reachable, then ran `uninstallSump`
+  (real `docker compose down --rmi all`) and confirmed the row landed
+  `retired` with the primary selection cleared and the container actually
+  gone (a follow-up `GET /health` failed to connect). The `ssh` dispatch
+  branch stayed mock-spawn/unit-tested only — no second host in this
+  sandbox. Real click-through in a live Electron window stays unverified
+  (no display server here).
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

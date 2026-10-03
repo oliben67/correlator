@@ -1,0 +1,220 @@
+# `REQ-000013` — Auto-start a local Sump on launch
+
+| Field | Value |
+|---|---|
+| **ID** | `REQ-000013` |
+| **Filename** | `REQ-000013-auto-start-local-sump-on-launch.md` |
+| **Status** | done |
+| **Opened** | 2026-09-12 |
+| **Targets** | `cor-CORE.PROVISION-002-docker-detect-and-provision-flow`, `cor-CORE.PROVISION-005-auto-start-local-sump-on-launch` |
+| **Domain** | `CORE.PROVISION` |
+| **Signed-off-by** | olivier-steck |
+
+## Vetted against existing rules
+
+Checked against every rule document: `rules/core/core-rules.md` (no
+conflict — `cor-CORE.SHELL-001`/`-002` govern window creation and the
+existing invoke-based IPC channels, both left untouched in contract; this
+only adds a fire-and-forget call after window creation and one additive
+one-way IPC channel; `cor-CORE.PROJECT-002` governs the project *file*, not
+Sump connectivity, unrelated) and `rules/env/env-rules.md` (no conflict —
+no new npm/pip dependency, `env-DEPS-002` holds; the new test file fits
+`env-TEST-002`'s existing `app/lib/tests/**/*.test.ts` glob; `env-LAYOUT-001`'s
+`app/`/`server/` sibling layout is unaffected — bundling `server/` content
+into the packaged app is a packaging-time concern, not a repo-layout one).
+
+No existing rule or requirement covers app-launch/first-run behavior
+(confirmed by direct search of `docs/roadmap/cttc-to-correlator-port.md`,
+`development/roadmaps/cttc-to-correlator.md`, and `development/BACKLOG.md`)
+— this is new scope, not a gap-fill of already-closed Phase 2/9 work.
+
+## New rules proposed
+
+- [`cor-CORE.PROVISION-005-auto-start-local-sump-on-launch`](../rules/core/cor-CORE.PROVISION-005-auto-start-local-sump-on-launch.md) — ❌ not implemented. See that file for the full rule text.
+
+This requirement also **amends** the already-✅ `cor-CORE.PROVISION-002`:
+its `ImageSource` union gains a third, additive `"build"` variant so
+`provisionLocal` can start the bundled Sump image without any registry
+pull — existing `"tarball"`/`"registry"` behavior is unchanged. This is not
+a new rule of its own; it's an implementation-notes update to `-002`,
+covered by this REQ since auto-start is what needs it.
+
+## Source rules
+
+- **`core` rules**: `cor-CORE.PROVISION-001` through `-004` (existing,
+  reused as-is except the additive amendment above)
+- **Application area**: `app/main.cjs`, `app/shell.ts`, `app/lib/*.ts`,
+  `app/renderer/src/App.tsx`
+
+## Summary
+
+Zero-manual-step first run: if Docker is present and no Sump connection
+exists, correlator provisions and starts one automatically on launch,
+built from the already-bundled `server/` Dockerfile/compose unit
+(`cor-CORE.PACKAGING-001`) rather than pulled from a registry — the
+registry image `cor-CORE.PACKAGING-003`'s workflow would otherwise pull
+has never actually been published (that workflow's own Notes confirm it
+tags by commit SHA or a manual input, never `:latest`), so a registry-pull
+design would reliably fail every time out of the box. Building locally
+needs nothing beyond Docker itself.
+
+## Functional requirements
+
+### Requirement 1 — Auto-start fires exactly when it should
+
+- **Source rule(s)**: `cor-CORE.PROVISION-005`
+- **Application area**: `app/lib/auto-start.ts`, `app/main.cjs`
+- **Description**: On launch, after the main window is created, check
+  Docker availability and the catalog's current Sump rows; provision a
+  local Sump only when Docker is present and every existing row (including
+  zero rows) is `retired`.
+- **Acceptance criteria**:
+  - Docker absent → no catalog write, no Sump started.
+  - Docker present, catalog empty → a `"local"` Sump row is created and
+    reaches `active` on success.
+  - Docker present, an existing non-`retired` Sump already in the catalog
+    → no new row, nothing started.
+  - Docker present, only `retired` rows exist (e.g. a prior failed
+    attempt) → retried, reusing the same `"local"` id and its previously
+    stored auth token.
+
+### Requirement 2 — Never blocks or crashes startup
+
+- **Source rule(s)**: `cor-CORE.PROVISION-005`
+- **Application area**: `app/main.cjs`, `app/lib/auto-start.ts`
+- **Description**: The check and any provisioning it triggers run fully in
+  the background; window creation/paint never waits on it, and no failure
+  inside it can escape as an unhandled rejection or crash.
+- **Acceptance criteria**:
+  - `createWindow` resolves and the window shows regardless of how long
+    (or whether) auto-start is still running.
+  - A provisioning failure (build error, port conflict, health-check
+    timeout) is caught, logged, and leaves the Sump row `retired` — the
+    app keeps running normally.
+
+### Requirement 3 — Renderer reflects the outcome without a manual refresh
+
+- **Source rule(s)**: `cor-CORE.PROVISION-005`
+- **Application area**: `app/shell.ts`, `app/preload.cjs`,
+  `app/renderer/src/App.tsx`
+- **Description**: Once auto-start settles (success or failure), the
+  renderer's sump list updates on its own.
+- **Acceptance criteria**:
+  - A new one-way `sumps-changed` IPC event fires exactly when a catalog
+    row was actually touched (never on the two no-op early-return paths).
+  - The renderer re-fetches its sump list on that event, and its
+    empty-state/list rendering treats `retired` rows as absent.
+
+## Business rules
+
+- None — this is an infrastructure/onboarding behavior, not a new
+  user-facing business rule.
+
+## Non-functional requirements
+
+- **Accessibility**: not applicable — no new UI surface beyond the
+  existing sump-list rendering, already covered by Requirement 3.
+- **Security**: the auto-provisioned Sump still gets a real auth token via
+  `cor-CORE.PROVISION-003`'s existing scheme — auto-start does not weaken
+  the token requirement.
+- **Performance**: never blocks `whenReady`/window paint; the up-to-30s
+  health-check wait runs fully in the background.
+- **Observability**: failures are visible via main-process console output
+  (`onLog`/`console.error`) — no logging framework introduced, matching
+  this codebase's current zero-dependency-logging posture.
+
+## Design / implementation plan
+
+**Implemented 2026-09-12.**
+
+- `app/lib/provision.ts`: additive `ImageSource` `"build"` variant;
+  `provisionLocal`'s tarball/registry branch became a three-way switch,
+  `"build"` skipping the pull/load step and going straight to the existing
+  `docker compose -f <composeFile> up -d` call. `RemoteProvisionParams.source`
+  narrowed to `Exclude<ImageSource, { type: "build" }>` (remote provisioning
+  doesn't support building over SSH). Also fixed a real, pre-existing bug
+  found during verification: both `provisionLocal`/`provisionRemote` were
+  polling a nonexistent `/health/ready` — the real server only exposes
+  `/health` — see this REQ's Targets list and `cor-CORE.PROVISION-002`'s
+  own updated Notes for the full story.
+- New `app/lib/auto-start.ts`: `shouldAutoStart`, `resolveServerResourcesDir`,
+  `autoStartLocalSump` — ties `detectLocalDocker` + `catalog.listSumps` +
+  `getOrCreateToken` + `provisionLocal` together, mirroring `provision.ts`'s
+  injected-dependency style (no `electron` import).
+- `app/shell.ts`: `FakeableBrowserWindow` gains `webContents.send`; new
+  `runAutoStartLocalSump` orchestration function, sends `"sumps-changed"`
+  when it touched the catalog.
+- `app/main.cjs`: calls `runAutoStartLocalSump` (fire-and-forget) after
+  `createWindow` resolves inside `whenReady`.
+- `app/preload.cjs` / `app/renderer/src/correlator-api.d.ts`: expose
+  `onSumpsChanged` (an `ipcRenderer.on` push channel, not an invoke/handle
+  pair).
+- `app/renderer/src/App.tsx`: `refresh()` on mount and on `onSumpsChanged`;
+  filters the rendered/empty-state list to non-`retired` rows. Deliberately
+  left as manual `useEffect`/`useState` (the existing pattern already in
+  this file) rather than adopting a data-fetching library — this repo has
+  zero renderer dependencies beyond React today, and introducing one for
+  a single IPC call would be its own, separate architectural decision.
+- `app/package.json`: `build.extraResources` bundles `server/`'s
+  `Dockerfile`/`docker-compose.yml`/`fluent-bit.conf`/`pyproject.toml`/
+  `uv.lock`/`src/**` into the packaged app.
+
+## Test plan
+
+**Landed 2026-09-12**, passing (`npm run test`/`typecheck`/`lint` clean,
+104 tests total in `app/`):
+
+- `app/lib/tests/provision.test.ts`: existing 11 tests unchanged in
+  substance (one now hits `/health`, not `/health/ready`); added 2 cases
+  for the new `"build"` `ImageSource` branch (no `docker pull`/`docker load`
+  call, only `docker compose ... up -d`; provisioning failure still leaves
+  the row `retired`) — 13 total.
+- `app/lib/tests/auto-start.test.ts` (new, 13 tests): `shouldAutoStart`
+  (empty/all-retired → true; one active → false; mixed → false);
+  `resolveServerResourcesDir` (packaged vs. dev, dev resolving to the real
+  repo `server/` directory); `autoStartLocalSump` (Docker absent → no-op;
+  Docker present + empty catalog → success; existing active sump → no-op;
+  provisioning failure → `retired`, no throw escapes; retry reuses stored
+  token; a case using the real bundled `server/docker-compose.yml` path,
+  not a fixture) — all via the existing `fakeSpawn`/`fakeFetchOk`/
+  `mkdtempSync` conventions (no real Docker in these unit tests).
+- `app/tests/shell.test.ts` (extended, +7 tests): `runAutoStartLocalSump`
+  against a real temp-dir `Catalog` with faked `spawn`/`fetch`, covering
+  the same matrix end-to-end plus asserting `webContents.send("sumps-changed")`
+  fires only when a row was actually touched.
+- **Real end-to-end verification against an actual Docker daemon** (this
+  environment has one — Docker Desktop): ran `autoStartLocalSump` directly
+  (not faked) against an empty catalog. First run surfaced the
+  `/health/ready` bug above (provisioning correctly reached `retired`,
+  never crashed, exactly as designed) — confirms the failure path is real,
+  not just unit-tested. After the fix, re-ran end to end: `docker compose`
+  correctly fell back to building locally after a registry pull was denied
+  (`correlator-sump:latest` isn't published — expected, see Open
+  questions), all three containers (`sump`/`redis`/`fluent-bit`) started,
+  `curl 127.0.0.1:8765/health` returned `{"ok":true,"plugins":[]}`, and the
+  catalog row reached `active`. Containers torn down afterward
+  (`docker compose down`), leaving no residual state. **Not verified**:
+  the actual Electron renderer refresh in a real GUI session (this
+  environment has no display server to run `npm start`'s Electron window)
+  — the IPC/push-notification mechanics are covered by `shell.test.ts`
+  instead; flagged as a follow-up manual check for the user on a real
+  desktop.
+
+## Open questions
+
+- No opt-out env var/setting for auto-start in this pass — every `npm
+  start`/packaged launch with Docker running and no existing Sump will
+  attempt a real local build. Flagged as a likely follow-up if it proves
+  disruptive in day-to-day development, deliberately not built now.
+- No "Add Sump" UI exists, and none is built here — explicit non-goal.
+  Auto-start is currently the *only* production caller of `provisionLocal`.
+- `cor-CORE.PACKAGING-003`'s GHCR workflow still has never published a
+  `:latest` tag. No longer a dependency of this feature (it builds
+  locally), but it remains a real gap in that already-✅ rule's own scope —
+  flagged here since it was discovered during this work, not fixed as part
+  of it.
+
+## Related
+
+`cor-CORE.PROVISION-001`, `-002`, `-003`, `-004`; `cor-CORE.PACKAGING-001`;
+`cor-CORE.SHELL-001`, `-002`.

@@ -1,0 +1,35 @@
+---
+description: Move a deployed entity definition forward to a specific version, only if that version exists
+argument-hint: <entity-type> <version>
+---
+
+Move a deployed `.criterion/definitions/<entity-type>.md` forward — the
+only sanctioned way this file ever changes once deployed. Full spec:
+`.criterion/CODE-OF-CONDUCT.md` §4, catalyst framework `INVARIANTS.md`
+INV-23.
+Input: $ARGUMENTS
+
+1. Confirm `<entity-type>` names a real entity type (this framework's
+   source has a `framework/kernel/definitions/<entity-type>/`
+   folder for it — see `framework/kernel/definitions/README.md`'s
+   "Entity types covered" list). If not, refuse and name the valid
+   types.
+2. Obtain this framework's current source content the same way
+   `/sync-framework` does (`SYNCHRONIZE.md`'s "Version rule" — the
+   `release` branch of `https://github.com/oliben67/catalyst.git`), and
+   check whether `framework/kernel/definitions/<entity-type>/
+   DEFINITION-<ENTITY-TYPE>-v<version>.md` exists there.
+3. If it does not exist, refuse and report the highest version number
+   that does exist for that type instead of guessing or rounding to the
+   nearest one.
+4. If it exists, overwrite `.criterion/definitions/<entity-type>.md`
+   with that exact version's content — this bypasses `/sync-framework`'s
+   own "never overwrite an existing definition" rule, deliberately, since
+   this command is the one sanctioned exception to it.
+5. Append a journal entry per `CODE-OF-CONDUCT.md` §9 /
+   `rules/Rules-of-Rules.md` §12 (`action: "update"`, `targets: []`,
+   `files` = the one file touched with real `git hash-object -w`
+   before/after hashes).
+6. Report the old version number moving to the new one. Do not commit or
+   push — leave changes unstaged unless the user asks otherwise
+   (`Rules-of-Rules.md` INV-4).

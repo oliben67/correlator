@@ -1,0 +1,77 @@
+# `HK-000001` — Bump pinned GitHub Actions to their Node 24 releases
+
+| Field | Value |
+|---|---|
+| **ID** | `HK-000001` |
+| **Status** | done |
+| **Priority** | High — GitHub removes Node.js 20 from the runner entirely on 2026-09-16, four days from when this was opened |
+| **Opened** | 2026-09-12 |
+| **Targets** | `env-CI-001-github-actions-on-push`, `cor-CORE.PACKAGING-003-release-automation-workflow` |
+| **Domain** | `CI` |
+| **Area** | CI / release tooling |
+| **Signed-off-by** | olivier-steck |
+
+## Description
+
+The first real run of `.github/workflows/release.yml` (triggered manually
+for `REQ-000015`) surfaced deprecation warnings on every job: every pinned
+action (`actions/checkout@v4`, `docker/login-action@v3`,
+`docker/build-push-action@v6`, `actions/setup-node@v4`,
+`actions/upload-artifact@v4`) declares `runs.using: node20` and is being
+transparently forced onto Node 24 by GitHub's runner today. `ci.yml` pins
+the same `actions/checkout@v4`/`actions/setup-node@v4`, plus
+`astral-sh/setup-uv@v3` (also `node20`) — it just hadn't surfaced the
+warning yet since nobody had looked at a recent run's annotations.
+
+This isn't cosmetic: GitHub's stated timeline is Node 20 forced off by
+default 2026-06-02 (already past) and removed from the runner entirely
+2026-09-16 — four days after this was opened. Left alone, both workflows
+would start failing outright once that lands.
+
+## Plan
+
+Bump each pinned action to the latest major release that declares
+`runs.using: node24`, confirmed directly against each action's own
+`action.yml` at that exact tag via the GitHub API (not assumed from a
+changelog) before deciding which major to pin:
+
+| Action | Was | Now | Latest tag checked | Confirmed `node24` |
+|---|---|---|---|---|
+| `actions/checkout` | `@v4` | `@v7` | `v7.0.1` | yes |
+| `actions/setup-node` | `@v4` | `@v7` | `v7.0.0` | yes |
+| `actions/upload-artifact` | `@v4` | `@v7` | `v7.0.1` | yes |
+| `docker/login-action` | `@v3` | `@v4` | `v4.6.0` | yes |
+| `docker/build-push-action` | `@v6` | `@v7` | `v7.3.0` | yes |
+| `astral-sh/setup-uv` | `@v3` | `@v10` | `v10.1.0` | yes |
+
+Pinned by floating major version tag (`@v7`, `@v10`, etc.), matching this
+repo's own pre-existing convention in both workflow files (`@v4`, `@v3`,
+`@v6` are already floating majors) — not switched to exact-patch pinning
+as a side effect of this bump. No parameter/usage changes needed for any
+of the six — all are used with their default, simplest option set in
+both workflows, and none of the major-version jumps affect anything at
+that usage.
+
+Files touched: `.github/workflows/ci.yml`, `.github/workflows/release.yml`.
+
+## Verification
+
+- Checked each new tag's `action.yml` directly via the GitHub API
+  (`gh api repos/<owner>/<repo>/contents/action.yml?ref=<tag>`) and
+  confirmed `runs.using: node24` before pinning — not inferred from
+  release notes.
+- `release.yml` was already proven end-to-end on the version this
+  bumps *from* (all four jobs green on run
+  [34690148990](https://github.com/oliben67/correlator/actions/runs/34690148990),
+  which is what surfaced the warning this item fixes) — the next real
+  dispatch after this change is the actual confirmation the bump didn't
+  break anything, per the same "flag as the real check" posture
+  `env-CI-001`'s own Notes already use for its own first run.
+- `ci.yml` will get its own real-run confirmation on the next push to
+  this branch — not separately triggered here to avoid an unrequested
+  CI run outside this house-keeping change's own scope.
+
+## Related
+
+`env-CI-001-github-actions-on-push`, `cor-CORE.PACKAGING-003-release-automation-workflow`,
+`REQ-000015` (whose release-workflow dispatch surfaced this).

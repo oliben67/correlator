@@ -1,0 +1,59 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.PROVISION`
+- **Status**: ❌ not implemented
+- **Targets**: none (new trigger for `cor-CORE.PROVISION-002`'s existing
+  flow, not a new provisioning mechanism)
+
+## Rule
+
+On Electron app launch, after the main window is created (non-blocking —
+window creation/paint is never delayed by this check), correlator checks
+whether Docker is available locally (`cor-CORE.PROVISION-002`'s
+`detectLocalDocker`) and whether the instance catalog already holds any
+non-`retired` Sump. If Docker is available and none exists, correlator
+automatically provisions and starts one local Sump (`id: "local"`, `name:
+"Local Sump"`, port 8765) via `provisionLocal`, built directly from the
+bundled `server/` Dockerfile/compose unit rather than pulled from a
+registry, and reusing `cor-CORE.PROVISION-003`'s token scheme for its auth
+token. This check re-runs fresh on every launch, never a one-time flag: a
+Sump that fails to provision lands in `retired`
+(`cor-CORE.PROVISION-004`'s existing `provisioning -> provision_failed ->
+retired` edge), so the next launch retries automatically with zero extra
+state to manage. Any failure along the way is caught and logged, never
+crashes the app or blocks window creation. Once settled — success or
+failure — the renderer is notified via a one-way `sumps-changed` IPC event
+so its sump list reflects the outcome without a manual refresh.
+
+## Notes
+
+- Source: direct user request ("have correlator starting with a log sump
+  if docker is installed and no other connection exists to a log sump") —
+  no prior roadmap/rule coverage existed for app-launch/first-run behavior
+  (confirmed by direct search of `docs/roadmap/cttc-to-correlator-port.md`
+  and `development/BACKLOG.md`).
+- Related rules: `cor-CORE.PROVISION-001` (the catalog this reads/writes),
+  `cor-CORE.PROVISION-002` (`detectLocalDocker`/`provisionLocal`, reused
+  unmodified except for one additive `ImageSource` variant — see that
+  rule's own updated Notes), `cor-CORE.PROVISION-003` (`getOrCreateToken`,
+  reused for the auto-provisioned token), `cor-CORE.PROVISION-004` (the
+  `provisioning`/`retired` transitions this relies on for retry
+  semantics), `cor-CORE.SHELL-001` (the window-creation timing this runs
+  after), `cor-CORE.SHELL-002` (the new `sumps-changed` channel added to
+  the existing IPC bridge), `cor-CORE.PACKAGING-001` (the compose/Dockerfile
+  bundled as `extraResources` and built locally from).
+- Implemented: `app/lib/auto-start.ts`, `app/shell.ts`, `app/main.cjs`,
+  `app/preload.cjs`, `app/renderer/src/correlator-api.d.ts`,
+  `app/renderer/src/App.tsx`, `app/package.json` (`extraResources`).
+- Tested: `app/lib/tests/auto-start.test.ts`, `app/tests/shell.test.ts`
+  (extended).
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

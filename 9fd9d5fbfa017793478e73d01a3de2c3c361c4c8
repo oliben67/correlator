@@ -1,0 +1,30 @@
+## Rule metadata
+
+- **Type**: `core`
+- **Domain**: `CORE.SUMP`
+- **Status**: ❌ not implemented
+- **Targets**: none (foundational rule for this domain)
+
+## Rule
+
+The Sump server is instrumented with OpenTelemetry from its first version
+onward: traces spanning transport → ingest → query, and metrics covering
+stream depth and consumer lag, so observability is load-bearing
+infrastructure from the start rather than a later retrofit.
+
+## Notes
+
+- Source: `docs/roadmap/cttc-to-correlator-port.md` §4.3 (OpenTelemetry)
+  and §11 Phase 1. Confirmed absent from cttc/log-sump/log-sump-extended
+  entirely today — this is wholly net-new, not a port of existing
+  instrumentation.
+- Related rules: `cor-CORE.SUMP-001`, `cor-CORE.SUMP-003`.
+
+## Contents
+
+- Rule
+- Notes
+
+## Known Bugs — Quick Index
+
+*(empty — no bugs filed against this rule yet.)*

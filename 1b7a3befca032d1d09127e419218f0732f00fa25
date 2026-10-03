@@ -1,0 +1,47 @@
+# `FEAT-000002` — Wire the correlation engine into the app shell
+
+| Field | Value |
+|---|---|
+| **ID** | `FEAT-000002` |
+| **Filename** | `FEAT-000002-wire-correlation-engine-into-app-shell.md` |
+| **Status** | shipped |
+| **Opened** | 2026-09-12 |
+| **Area** | Correlation UX |
+| **Roadmap** | `RM-000012` |
+| **Requirement(s)** | `REQ-000016` |
+| **Signed-off-by** | olivier-steck |
+
+## Description
+
+Once a Sump is connected, correlator shows an actual correlation view:
+pick a data source, see its recent logs and CPU metric on one shared
+timeline, click a log line to recenter the chart on it and vice versa —
+exactly the `cor-CORE.CORRELATE-001` through `-005` behavior that already
+exists as tested code in `app/renderer/src/correlate/`, but has never
+been reachable from the running app.
+
+## Motivation
+
+`docs/roadmap/cttc-feature-parity.md`'s side-by-side survey of cttc found
+that correlator's correlation engine — the literal product thesis — is
+fully built and unit-tested, but `App.tsx` imports none of it. This is
+the single highest-value, lowest-cost item identified in that survey:
+assembly of already-proven pieces, not new design.
+
+## Rough scope
+
+In: a minimal data-source picker, a fixed recent time window (no
+live-follow), the three existing engine components rendering real data
+from `queryRecords`, a manual refresh. Out (deferred to later roadmap
+phases): multi-sump switching, live/analysis mode toggle and auto-follow,
+a metric-field picker, multi-container charting.
+
+## Open questions
+
+- None blocking — see `REQ-000016` for the resolved design decisions
+  (default window size, refresh semantics, single-container chart
+  filtering).
+
+## Related
+
+`RM-000012`, `REQ-000016`.
