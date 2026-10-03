@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  # INV-5 at commit granularity (catalyst 0.41.0): every new commit cites an
+  # artifact or rule ID, or is a chore. CI has no criterion working copy, so
+  # IDs are checked by shape only (--pattern-only), with the catalyst CLI run
+  # from the kernel release this deployment is on. Existing history is not
+  # checked.
+  trace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Every new commit cites an artifact or rule ID, or is a chore
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          git clone --quiet --depth 1 --branch 0.45.0 https://github.com/oliben67/catalyst.git "$RUNNER_TEMP/catalyst"
+          if [ "$EVENT" = "pull_request" ]; then range="$BASE_SHA..$HEAD_SHA"
+          elif [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then range="$BEFORE..$SHA"
+          else range="$SHA~1..$SHA"; fi
+          PYTHONPATH="$RUNNER_TEMP/catalyst/scripts" python3 -m catalyst trace --pattern-only "$range"
+
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.1.0
+      - run: uv sync --all-extras --dev
+      - run: uv run ruff check .
+      - run: uvx ty check
+      - run: uv run pytest
+
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test
