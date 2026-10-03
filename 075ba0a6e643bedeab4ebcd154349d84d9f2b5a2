@@ -1,0 +1,15 @@
+{
+  "project_name": "correlator",
+  "kernel_version": "0.45.0",
+  "module": "software-engineering",
+  "agent": "claude-code",
+  "repoed": true,
+  "catalyst_repo": "correlator-criterion",
+  "catalyst_repo_url": "git@github.com:oliben67/correlator-criterion.git",
+  "created_by": "olivier-steck",
+  "criterion_branch": "criterion",
+  "created": "2026-08-23",
+  "updated": "2026-10-03",
+  "format": "1.0-rc",
+  "journal_since": "a49c911c776e9fc14c0d349e7797887b0669a01c"
+}

@@ -1,0 +1,7 @@
+[submodule "log-sump-container"]
+	path = log-sump-container
+	url = git@github.com:oliben67/log-sump-extended.git
+[submodule ".criterion"]
+	path = .criterion
+	url = git@github.com:oliben67/correlator-criterion.git
+	branch = criterion
