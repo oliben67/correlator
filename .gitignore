@@ -163,5 +163,12 @@ __pycache__/
 .coverage
 htmlcov/
 
-.claude/
+# Claude Code: local state stays ignored; the catalyst command files are
+# tracked, and so will the shared settings.json once the catalyst stop hook
+# is installed (deferred, see .criterion/DEPLOYMENT.md).
+.claude/*
+!.claude/commands/
+!.claude/settings.json
 .icons-src
+
+# catalyst working copy (INV-6)
