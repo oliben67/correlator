@@ -5,6 +5,33 @@ on:
   pull_request:
 
 jobs:
+  # Pull requests as gates (kernel 0.126.0, fw-STRUCTURE-000031): a pull
+  # request fails when one of its commits breaks a block rule
+  # (`catalyst gate --rules`). Named catalyst-gate so that
+  # `catalyst gate --protect` can make it a required check. It reads the
+  # private correlator-criterion repository through a read-only deploy key
+  # (the CRITERION_DEPLOY_KEY secret), and runs the catalyst CLI of the
+  # kernel this deployment is on (catalyst.toml's kernel_version).
+  catalyst-gate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.CRITERION_DEPLOY_KEY }}
+      - name: The pull request's commits break no block rule
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git clone --quiet --depth 1 --branch 0.130.0 https://github.com/cantica-tech/catalyst.git "$RUNNER_TEMP/catalyst"
+          export PYTHONPATH="$RUNNER_TEMP/catalyst/scripts"
+          python3 -m catalyst open
+          python3 -m catalyst gate "$BASE_SHA..$HEAD_SHA"
+
   server:
     runs-on: ubuntu-latest
     defaults:
