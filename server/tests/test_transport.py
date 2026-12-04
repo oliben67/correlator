@@ -1,6 +1,6 @@
 """cor-CORE.DATASTREAM-001 acceptance tests: the `Transport` ABC contract."""
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
 from correlator_sump.transport import ExecResult, Transport, TransportError
@@ -22,7 +22,7 @@ class _EchoTransport(Transport):
         return ExecResult(returncode=0, stdout=" ".join(args), stderr="")
 
     @asynccontextmanager
-    async def stream_lines(self, args: Sequence[str]) -> AsyncIterator[AsyncIterator[str]]:
+    async def stream_lines(self, args: Sequence[str]) -> AsyncGenerator[AsyncIterator[str]]:
         async def _lines() -> AsyncIterator[str]:
             yield "line"
 

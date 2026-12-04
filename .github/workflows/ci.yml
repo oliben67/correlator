@@ -42,7 +42,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.1.0
       - run: uv sync --all-extras --dev
       - run: uv run ruff check .
-      - run: uvx ty check
+      - run: uvx ty@1.1.0 check
       - run: uv run pytest
 
   app:
