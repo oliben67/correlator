@@ -11,7 +11,7 @@ jobs:
   # `catalyst gate --protect` can make it a required check. It reads the
   # private correlator-criterion repository through a read-only deploy key
   # (the CRITERION_DEPLOY_KEY secret), and runs the catalyst CLI of the
-  # kernel this deployment is on (catalyst.toml's kernel_version).
+  # kernel this deployment is on (catalyst.toml's [catalyst] kernel).
   catalyst-gate:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -27,7 +27,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          git clone --quiet --depth 1 --branch 0.130.0 https://github.com/cantica-tech/catalyst.git "$RUNNER_TEMP/catalyst"
+          git clone --quiet --depth 1 --branch 0.140.0 https://github.com/cantica-tech/catalyst.git "$RUNNER_TEMP/catalyst"
           export PYTHONPATH="$RUNNER_TEMP/catalyst/scripts"
           python3 -m catalyst open
           python3 -m catalyst gate "$BASE_SHA..$HEAD_SHA"
