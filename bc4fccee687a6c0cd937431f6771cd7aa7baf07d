@@ -1,0 +1,11 @@
+# `META-TAG` templates — catalog
+
+> Seeded on first arrival at this shape, `2026-08-26` (`/sync-framework`
+> 0.12.1's uniform-artifact-layout migration). Append a new row — never
+> edit an existing one — each time `TEMPLATE-META-TAG-vN.md`'s content
+> changes meaningfully enough to warrant a new version.
+
+| Version | File | Timestamp | Notes |
+|---|---|---|---|
+| v1 | `TEMPLATE-META-TAG-v1.md` | 2026-08-26 | Carried over from the pre-INV-20 layout during /sync-framework 0.12.1's uniform-artifact-layout migration. |
+| v2 | `TEMPLATE-META-TAG-v2.md` | 2026-09-12 | `/sync-framework` 0.20.0's own template change (bundled with that release's roadmap-description-column migration): adds a `## Description` section (one line on why the tag was added). |
